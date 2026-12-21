@@ -1,6 +1,8 @@
 --!strict
 -- Xử lý GamePass, DevProduct và biên lai mua hàng
 
+type Vars = { [string]: string | number }
+
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,7 +14,7 @@ local DataProfileService = require(script.Parent:WaitForChild("DataProfileServic
 
 export type Hooks = {
 	grantCoins: (player: Player, amount: number) -> (),
-	triggerStorm: () -> (),
+	receiptGranted: (plr: Player, amount: number) -> (),
 	notifyKey: (player: Player, key: string, vars: { [string]: string | number }?) -> (),
 	onPassUnlocked: ((player: Player, passKey: string) -> ())?,
 	onPassesPreloaded: ((player: Player, passKeys: { string }) -> ())?,
@@ -25,7 +27,7 @@ local hooksRef: Hooks? = nil
 function MonetizationService.init(hooks: Hooks)
 	hooksRef = hooks
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(plr: Player, passId: number, purchased: boolean)
-		if not purchased then
+		if not purchased or not DataProfileService.isReady(plr) then
 			return
 		end
 		local c = passCache[plr.UserId]
@@ -37,7 +39,7 @@ function MonetizationService.init(hooks: Hooks)
 			if spec.assetId == passId and passId > 0 then
 				c[passKey] = true
 				if hooksRef then
-					hooksRef.notifyKey(plr, "toast_mon_unlocked", { name = spec.nameEn })
+					hooksRef.notifyKey(plr, "toast_mon_unlocked", { name = spec.nameEn } :: Vars)
 					if hooksRef.onPassUnlocked then
 						hooksRef.onPassUnlocked(plr, passKey)
 					end
@@ -47,7 +49,7 @@ function MonetizationService.init(hooks: Hooks)
 	end)
 	MarketplaceService.ProcessReceipt = function(info: { PlayerId: number, ProductId: number, PurchaseId: string }): Enum.ProductPurchaseDecision
 		local plr = Players:GetPlayerByUserId(info.PlayerId)
-		if not plr or not hooksRef then
+		if not plr or not hooksRef or not DataProfileService.canPersist(plr) then
 			return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
 		if DataProfileService.hasProcessedReceipt(plr, info.PurchaseId) then
@@ -56,24 +58,19 @@ function MonetizationService.init(hooks: Hooks)
 		local h = hooksRef :: Hooks
 		for prodKey, prod in pairs(MonetizationConfig.DEV_PRODUCTS) do
 			if prod.assetId == info.ProductId and prod.assetId > 0 then
+				local savedOk, alreadyDone
 				if prodKey == "trigger_storm" then
-					local savedOk, alreadyDone = DataProfileService.commitReceiptOnly(plr, info.PurchaseId)
-					if not savedOk then
-						return Enum.ProductPurchaseDecision.NotProcessedYet
-					end
-					if not alreadyDone then
-						h.triggerStorm()
-						h.notifyKey(plr, "toast_mon_purchased", { name = prod.nameEn })
-					end
-					return Enum.ProductPurchaseDecision.PurchaseGranted
+					savedOk, alreadyDone = DataProfileService.commitReceiptOnly(plr, info.PurchaseId)
+				else
+					savedOk, alreadyDone = DataProfileService.commitReceipt(plr, info.PurchaseId, prod.coins, 0)
 				end
-				local savedOk = DataProfileService.commitReceipt(plr, info.PurchaseId, function()
-					h.grantCoins(plr, prod.coins)
-				end)
 				if not savedOk then
 					return Enum.ProductPurchaseDecision.NotProcessedYet
 				end
-				h.notifyKey(plr, "toast_mon_purchased", { name = prod.nameEn })
+				if not alreadyDone and plr.Parent then
+					h.receiptGranted(plr, prod.coins)
+					h.notifyKey(plr, "toast_mon_purchased", { name = prod.nameEn } :: Vars)
+				end
 				return Enum.ProductPurchaseDecision.PurchaseGranted
 			end
 		end
@@ -125,6 +122,11 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 	if not hooksRef then
 		return
 	end
+	if key == "trigger_storm" or (not MonetizationConfig.canUseStudioFreeTest()
+		and (not MonetizationConfig.SALES_ENABLED or not MonetizationConfig.isLiveReady() or not DataProfileService.canPersist(plr))) then
+		hooksRef.notifyKey(plr, "toast_mon_not_configured", nil)
+		return
+	end
 	if kind == "gamepass" then
 		local spec = MonetizationConfig.GAMEPASSES[key]
 		if not spec then
@@ -138,7 +140,7 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 					passCache[plr.UserId] = c
 				end
 				c[key] = true
-				hooksRef.notifyKey(plr, "toast_mon_studio_pass", { name = spec.nameEn })
+				hooksRef.notifyKey(plr, "toast_mon_studio_pass", { name = spec.nameEn } :: Vars)
 				if hooksRef.onPassUnlocked then
 					hooksRef.onPassUnlocked(plr, key)
 				end
@@ -155,12 +157,8 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 		end
 		if prod.assetId <= 0 then
 			if MonetizationConfig.canUseStudioFreeTest() then
-				if key == "trigger_storm" then
-					hooksRef.triggerStorm()
-				else
-					hooksRef.grantCoins(plr, prod.coins)
-				end
-				hooksRef.notifyKey(plr, "toast_mon_studio_prod", { name = prod.nameEn })
+				hooksRef.grantCoins(plr, prod.coins)
+				hooksRef.notifyKey(plr, "toast_mon_studio_prod", { name = prod.nameEn } :: Vars)
 			else
 				hooksRef.notifyKey(plr, "toast_mon_not_configured", nil)
 			end

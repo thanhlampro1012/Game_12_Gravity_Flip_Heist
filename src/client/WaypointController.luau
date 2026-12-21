@@ -124,6 +124,8 @@ function WaypointController.update(st: StatePayload, lang: Lang)
 		local lbl = terminalLabels[tm.index]
 		if not activePlay then
 			setBeaconState(lbl, false, nil, nil)
+		elseif st.phase == "ESCAPE" then
+			setBeaconState(lbl, not isGuard and not tm.hacked, Localization.t(lang, "wp_decoy"), Color3.fromRGB(251, 191, 36))
 		elseif tm.hacked then
 			setBeaconState(lbl, not isGuard, "✓ " .. Localization.t(lang, "wp_hacked"), Color3.fromRGB(74, 222, 128))
 		elseif isGuard then

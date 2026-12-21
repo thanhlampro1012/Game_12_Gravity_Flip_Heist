@@ -1,6 +1,8 @@
 --!strict
 -- Lưu trữ hồ sơ người chơi với session lock, retry và kiểm tra biên lai giao dịch
 
+type Vars = { [string]: string | number }
+
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -37,6 +39,7 @@ export type StoredProfile = {
 	statStorms: number,
 	redeemedCodes: { [string]: boolean },
 	processedReceipts: { string },
+	stormCredits: number,
 }
 
 export type QuestSpec = {
@@ -47,16 +50,19 @@ export type QuestSpec = {
 }
 
 local DataProfileService = {}
-local DS_NAME = "GravityFlipHeist_LIVE_v1"
+local isStudio = game:GetService("RunService"):IsStudio()
+local DS_NAME = if isStudio then "GravityFlipHeist_STUDIO_v1" else "GravityFlipHeist_LIVE_v1"
 local SCHEMA_VERSION = 2
 local SESSION_LOCK_TTL_SEC = 300
 local MAX_RECEIPTS_FIFO = 80
 local AUTOSAVE_INTERVAL_SEC = 90
-local CURRENT_JOB_ID = if #game.JobId > 0 then game.JobId else "studio_local"
+local CURRENT_JOB_ID = if #game.JobId > 0 then game.JobId else game:GetService("HttpService"):GenerateGUID(false)
 
 local profiles: { [number]: StoredProfile } = {}
 local dirty: { [number]: boolean } = {}
 local lockOwned: { [number]: boolean } = {}
+local writing: { [number]: boolean } = {}
+local closing: { [number]: boolean } = {}
 local store: DataStore? = nil
 local autosaveAccum = 0.0
 
@@ -105,6 +111,7 @@ local function defaultProf(): StoredProfile
 		statStorms = 0,
 		redeemedCodes = {},
 		processedReceipts = {},
+		stormCredits = 0,
 	}
 end
 
@@ -114,6 +121,9 @@ local function migrateRawProfile(raw: unknown): StoredProfile
 		return p
 	end
 	local tbl = raw :: { [string]: unknown }
+	if type(tbl.stormCredits) == "number" then
+		p.stormCredits = math.max(0, math.floor(tbl.stormCredits :: number))
+	end
 	if type(tbl.coins) == "number" then
 		p.coins = math.max(0, math.floor(tbl.coins :: number))
 	end
@@ -228,6 +238,7 @@ local function syncStats(plr: Player, p: StoredProfile)
 		f.Parent = plr
 		ls = f
 	end
+	assert(ls, "Missing leaderstats folder")
 	local cObj = ls:FindFirstChild("Coins")
 	if not cObj then
 		local iv = Instance.new("IntValue")
@@ -267,15 +278,16 @@ function DataProfileService.init()
 	end
 end
 
-function DataProfileService.loadPlayer(plr: Player): StoredProfile
+function DataProfileService.loadPlayer(plr: Player): StoredProfile?
 	local loaded = defaultProf()
-	local acquiredLock = store == nil
+	local acquiredLock = false
 	if store then
 		local ds = store :: DataStore
 		local key = "u_" .. tostring(plr.UserId)
 		local ok, res = retryAsync(function()
 			local acquired: StoredProfile? = nil
 			ds:UpdateAsync(key, function(oldRaw: unknown)
+				acquired = nil
 				local nowSec = os.time()
 				if type(oldRaw) == "table" then
 					local oldTbl = oldRaw :: { [string]: unknown }
@@ -303,16 +315,11 @@ function DataProfileService.loadPlayer(plr: Player): StoredProfile
 		if ok and type(res) == "table" then
 			loaded = res :: StoredProfile
 			acquiredLock = true
-		else
-			-- Fallback đọc chỉ (không cướp lock, không ghi đè) khi DataStore offline/bận
-			acquiredLock = false
-			local okGet, raw = pcall(function()
-				return ds:GetAsync(key)
-			end)
-			if okGet then
-				loaded = migrateRawProfile(raw)
-			end
 		end
+	end
+	-- Offline Studio sessions are explicitly temporary. Never start a live session without a lock.
+	if not acquiredLock and not isStudio then
+		return nil
 	end
 	ensureDailyQuestCurrent(loaded)
 	profiles[plr.UserId] = loaded
@@ -322,13 +329,22 @@ function DataProfileService.loadPlayer(plr: Player): StoredProfile
 	return loaded
 end
 
+function DataProfileService.isReady(plr: Player): boolean
+	local uid = plr.UserId
+	return profiles[uid] ~= nil and not closing[uid] and (lockOwned[uid] == true or isStudio)
+end
+
+function DataProfileService.canPersist(plr: Player): boolean
+	return DataProfileService.isReady(plr) and store ~= nil and lockOwned[plr.UserId] == true
+end
+
 function DataProfileService.get(plr: Player): StoredProfile
 	local existing = profiles[plr.UserId]
 	if existing then
 		ensureDailyQuestCurrent(existing)
 		return existing
 	end
-	return DataProfileService.loadPlayer(plr)
+	error("Player profile is not ready")
 end
 
 function DataProfileService.getDailyQuestSpec(plr: Player): QuestSpec
@@ -420,7 +436,7 @@ function DataProfileService.buyUpgrade(plr: Player, upgId: string, lang: "en" | 
 	dirty[plr.UserId] = true
 	syncStats(plr, p)
 	local displayName = if lang == "vi" then specFound.nameVi else specFound.nameEn
-	return true, "toast_upg_ok", { name = displayName, level = lvl + 1 }
+	return true, "toast_upg_ok", { name = displayName, level = lvl + 1 } :: Vars
 end
 
 function DataProfileService.buyOrEquipSkin(plr: Player, skinId: string, ownsNeonPass: boolean, lang: "en" | "vi"): (boolean, string, { [string]: string | number }?)
@@ -442,7 +458,7 @@ function DataProfileService.buyOrEquipSkin(plr: Player, skinId: string, ownsNeon
 	if p.ownedSkins[skinId] then
 		p.equippedSkin = skinId
 		dirty[plr.UserId] = true
-		return true, "toast_skin_equipped", { name = label }
+		return true, "toast_skin_equipped", { name = label } :: Vars
 	end
 	if specFound.passKey ~= "" then
 		return false, "toast_skin_need_pass", nil
@@ -455,7 +471,7 @@ function DataProfileService.buyOrEquipSkin(plr: Player, skinId: string, ownsNeon
 	p.equippedSkin = skinId
 	dirty[plr.UserId] = true
 	syncStats(plr, p)
-	return true, "toast_skin_bought", { name = label }
+	return true, "toast_skin_bought", { name = label } :: Vars
 end
 
 function DataProfileService.claimDaily(plr: Player): (boolean, number, boolean)
@@ -492,7 +508,7 @@ function DataProfileService.claimQuest(plr: Player): (boolean, number)
 end
 
 function DataProfileService.redeemCode(plr: Player, rawCode: string): (boolean, number)
-	local code = string.upper(string.gsub(rawCode, "%s+", ""))
+	local code = string.upper((string.gsub(rawCode, "%s+", "")))
 	local rew = GameConfig.GIFTCODES[code]
 	if not rew then
 		return false, 0
@@ -529,103 +545,118 @@ function DataProfileService.hasProcessedReceipt(plr: Player, purchaseId: string)
 	return false
 end
 
-function DataProfileService.savePlayer(userId: number, releaseLock: boolean?): boolean
-	if not store then
-		dirty[userId] = false
-		return true
-	end
-	-- Không ghi đè nếu server này không sở hữu sessionLock (chế độ đọc chỉ fallback)
-	if not lockOwned[userId] then
+local function snapshot(profile: StoredProfile): StoredProfile
+	local copy = table.clone(profile)
+	copy.upgrades = table.clone(profile.upgrades)
+	copy.ownedSkins = table.clone(profile.ownedSkins)
+	copy.achievements = table.clone(profile.achievements)
+	copy.redeemedCodes = table.clone(profile.redeemedCodes)
+	copy.processedReceipts = table.clone(profile.processedReceipts)
+	return copy
+end
+
+-- Only the session that acquired this exact lock may write. Serialize saves and purchases.
+local function persist(userId: number, snap: StoredProfile, releaseLock: boolean): boolean
+	local ds = store
+	if not ds or not lockOwned[userId] or writing[userId] then
 		return false
 	end
-	if not dirty[userId] and not releaseLock then
-		return true
-	end
-	local snap = profiles[userId]
-	if not snap then
-		return true
-	end
-	snap.schemaVersion = SCHEMA_VERSION
-	if releaseLock then
-		snap.sessionLock = nil
-	else
-		snap.sessionLock = { jobId = CURRENT_JOB_ID, lockedAt = os.time() }
-	end
-	dirty[userId] = false
-	local ds = store :: DataStore
-	local abortedByLock = false
-	local ok = retryAsync(function()
-		abortedByLock = false
-		return ds:UpdateAsync("u_" .. tostring(userId), function(oldRaw: unknown)
-			if type(oldRaw) == "table" then
-				local oldTbl = oldRaw :: { [string]: unknown }
-				local oldLock = oldTbl.sessionLock
-				if type(oldLock) == "table" then
-					local lockTbl = oldLock :: { jobId: unknown, lockedAt: unknown }
-					local oldJob = if type(lockTbl.jobId) == "string" then lockTbl.jobId :: string else ""
-					local oldLockedAt = if type(lockTbl.lockedAt) == "number" then lockTbl.lockedAt :: number else 0
-					if oldJob ~= "" and oldJob ~= CURRENT_JOB_ID and (os.time() - oldLockedAt) < SESSION_LOCK_TTL_SEC then
-						abortedByLock = true
-						return nil
-					end
-				end
+	writing[userId] = true
+	snap.sessionLock = if releaseLock then nil else { jobId = CURRENT_JOB_ID, lockedAt = os.time() }
+	local ok, result = retryAsync(function()
+		return ds:UpdateAsync("u_" .. tostring(userId), function(raw: unknown)
+			if type(raw) ~= "table" then
+				return nil
+			end
+			local lock = (raw :: { [string]: unknown }).sessionLock
+			if type(lock) ~= "table" or (lock :: { jobId: unknown }).jobId ~= CURRENT_JOB_ID then
+				return nil
 			end
 			return snap
 		end)
 	end, 3)
-	if not ok or abortedByLock then
-		dirty[userId] = true
+	writing[userId] = nil
+	if not ok or result == nil then
+		-- An ambiguous receipt write must never be overwritten by an older snapshot.
 		return false
+	end
+	if releaseLock then
+		lockOwned[userId] = nil
 	end
 	return true
 end
 
-function DataProfileService.commitReceipt(plr: Player, purchaseId: string, applyFn: () -> ()): boolean
-	if DataProfileService.hasProcessedReceipt(plr, purchaseId) then
-		return true
+local function suspend(userId: number)
+	lockOwned[userId] = nil
+	closing[userId] = true
+	local plr = Players:GetPlayerByUserId(userId)
+	if plr then
+		plr:Kick("Không thể lưu tiến độ. Vui lòng vào lại. / Save unavailable. Please rejoin.")
 	end
-	if store ~= nil and not lockOwned[plr.UserId] then
-		return false
-	end
-	local p = DataProfileService.get(plr)
-	local prevCoins = p.coins
-	local prevReceipts: { string } = table.clone(p.processedReceipts)
-	applyFn()
-	table.insert(p.processedReceipts, purchaseId)
-	while #p.processedReceipts > MAX_RECEIPTS_FIFO do
-		table.remove(p.processedReceipts, 1)
-	end
-	dirty[plr.UserId] = true
-	local saved = DataProfileService.savePlayer(plr.UserId, false)
-	if not saved then
-		p.coins = prevCoins
-		p.processedReceipts = prevReceipts
-		syncStats(plr, p)
-		return false
-	end
-	return true
 end
 
-function DataProfileService.commitReceiptOnly(plr: Player, purchaseId: string): (boolean, boolean)
+function DataProfileService.savePlayer(userId: number, releaseLock: boolean?): boolean
+	local profile = profiles[userId]
+	if not profile or not lockOwned[userId] then
+		return false
+	end
+	if releaseLock then
+		closing[userId] = true
+		while writing[userId] do
+			task.wait(0.05)
+		end
+	elseif writing[userId] or closing[userId] then
+		return false
+	end
+	-- Refresh the lock even if this player has been idle for the entire interval.
+	dirty[userId] = false
+	local saved = persist(userId, snapshot(profile), releaseLock == true)
+	if not saved and not releaseLock then
+		suspend(userId)
+	end
+	return saved
+end
+
+function DataProfileService.commitReceipt(plr: Player, purchaseId: string, coins: number, stormCredits: number): (boolean, boolean)
+	local uid = plr.UserId
+	if not DataProfileService.canPersist(plr) or writing[uid] then
+		return false, false
+	end
 	if DataProfileService.hasProcessedReceipt(plr, purchaseId) then
 		return true, true
 	end
-	if store ~= nil and not lockOwned[plr.UserId] then
+	local profile = DataProfileService.get(plr)
+	local snap = snapshot(profile)
+	snap.coins += coins
+	snap.stormCredits += stormCredits
+	table.insert(snap.processedReceipts, purchaseId)
+	if #snap.processedReceipts > MAX_RECEIPTS_FIFO then
+		table.remove(snap.processedReceipts, 1)
+	end
+	if not persist(uid, snap, false) then
+		suspend(uid)
 		return false, false
 	end
-	local p = DataProfileService.get(plr)
-	local prevReceipts: { string } = table.clone(p.processedReceipts)
-	table.insert(p.processedReceipts, purchaseId)
-	while #p.processedReceipts > MAX_RECEIPTS_FIFO do
-		table.remove(p.processedReceipts, 1)
-	end
-	dirty[plr.UserId] = true
-	local saved = DataProfileService.savePlayer(plr.UserId, false)
-	if not saved then
-		p.processedReceipts = prevReceipts
-		return false, false
-	end
+	-- Preserve any gameplay rewards earned while UpdateAsync yielded.
+	profile.coins += coins
+	profile.stormCredits += stormCredits
+	profile.processedReceipts = snap.processedReceipts
+	syncStats(plr, profile)
 	return true, false
+end
+
+function DataProfileService.commitReceiptOnly(plr: Player, purchaseId: string): (boolean, boolean)
+	return DataProfileService.commitReceipt(plr, purchaseId, 0, 1)
+end
+
+function DataProfileService.consumeStormCredit(plr: Player): boolean
+	local profile = DataProfileService.get(plr)
+	if profile.stormCredits <= 0 or writing[plr.UserId] or not DataProfileService.isReady(plr) then
+		return false
+	end
+	profile.stormCredits -= 1
+	dirty[plr.UserId] = true
+	return true
 end
 
 function DataProfileService.heartbeat(dt: number)
@@ -636,7 +667,7 @@ function DataProfileService.heartbeat(dt: number)
 	autosaveAccum = 0
 	for _, plr in ipairs(Players:GetPlayers()) do
 		local uid = plr.UserId
-		if dirty[uid] then
+		if lockOwned[uid] and not writing[uid] and not closing[uid] then
 			task.spawn(function()
 				DataProfileService.savePlayer(uid, false)
 			end)
@@ -645,7 +676,10 @@ function DataProfileService.heartbeat(dt: number)
 end
 
 function DataProfileService.cleanupPlayer(userId: number)
-	DataProfileService.savePlayer(userId, true)
+	if lockOwned[userId] and not DataProfileService.savePlayer(userId, true) then
+		warn("[GFH] Final save failed", userId)
+	end
+	closing[userId] = nil
 	profiles[userId] = nil
 	dirty[userId] = nil
 	lockOwned[userId] = nil

@@ -5,6 +5,13 @@ local Localization = {}
 export type Lang = "en" | "vi"
 
 local STRINGS: { [string]: { en: string, vi: string } } = {
+	temporary_session = { en = "NOT SAVED", vi = "KHÔNG LƯU" },
+	btn_decoy = { en = "LURE [E]", vi = "ĐÁNH LẠC HƯỚNG [E]" },
+	btn_interact = { en = "INTERACT [E]", vi = "TƯƠNG TÁC [E]" },
+	wp_decoy = { en = "Lure bots", vi = "Dụ robot" },
+	toast_decoy = { en = "Diversion! Hunter and Warden distracted for 5s.", vi = "Đã dụ robot săn âm và canh bãi đáp trong 5 giây!" },
+	toast_capture_range = { en = "Get closer to capture.", vi = "Đến gần hơn để bắt." },
+	toast_flip_first = { en = "Flip to the terminal's side.", vi = "Hãy đảo sang mặt có trạm." },
 	btn_flip = { en = "FLIP [Q]", vi = "ĐẢO [Q]" },
 	btn_hack = { en = "HACK [E]", vi = "HACK [E]" },
 	btn_grab = { en = "GRAB RELIC [E]", vi = "LẤY TƯỢNG [E]" },
@@ -31,7 +38,7 @@ local STRINGS: { [string]: { en: string, vi: string } } = {
 	banner_infiltrate = { en = "Hack 3/4 terminals (floor & ceiling) to unlock the Golden Relic!", vi = "Hack 3/4 trạm (dưới sàn & trên trần) để mở Tượng Vàng!" },
 	banner_escape = { en = "LASERS DOWN! Grab the Golden Relic & reach the Helipad!", vi = "ĐÃ TẮT LASER! Lấy Tượng Vàng chạy ra Bãi Trực Thăng!" },
 	banner_relic_grabbed = { en = "{name} grabbed the Golden Relic! Reach green Helipad!", vi = "{name} đã lấy Tượng Vàng! Chạy ra bãi trực thăng xanh lá!" },
-	banner_storm_active = { en = "GRAVITY STORM! All gravity inverted ({sec}s)", vi = "BÃO TRỌNG LỰC! Cả bảo tàng đảo ngược ({sec}s)" },
+	banner_storm_active = { en = "STORM · Flip again to recover ({sec}s)", vi = "BÃO · Có thể đảo lại ngay khi hồi xong ({sec}s)" },
 	banner_escaped_win = { en = "{name} ESCAPED with the Golden Relic! (+{reward} Coins)", vi = "{name} ĐÃ THOÁT THÂN CÙNG TƯỢNG VÀNG! (+{reward} Xu)" },
 	banner_round_over = { en = "Round over! Next heist starting soon...", vi = "Hết giờ! Chuẩn bị ván đột nhập tiếp theo..." },
 	banner_intermission = { en = "INTERMISSION · Next heist starts in {sec}s", vi = "NGHỈ GIỮA VÁN · Bắt đầu sau {sec}s" },
@@ -154,8 +161,8 @@ local STRINGS: { [string]: { en: string, vi: string } } = {
 	btn_swap_queued = { en = "QUEUED", vi = "ĐÃ CHỜ" },
 	btn_locked = { en = "LOCKED", vi = "ĐÃ KHÓA" },
 	help_body = {
-		en = "1. Press Q (or FLIP) to invert gravity smoothly between the floor and ceiling.\n2. THIEF: Hack 3 of 4 security terminals (2 floor, 2 ceiling), steal the Golden Relic, rescue caged teammates (E), and reach the green Helipad.\n3. GUARD: Catch nearby Thieves (E) or trigger Gravity Storm (R) to flip everyone for 10 seconds.",
-		vi = "1. Nhấn Q (hoặc nút ĐẢO) để đảo trọng lực mượt giữa sàn và trần nhà.\n2. SIÊU TRỘM: Hack 3/4 trạm an ninh (2 sàn, 2 trần), lấy Tượng Vàng, giải cứu đồng đội ở lồng đỏ (E) và thoát ra Bãi Trực Thăng.\n3. BẢO VỆ: Bắt Siêu Trộm ở gần (E) hoặc kích hoạt Bão Trọng Lực (R) lật ngược cả phòng trong 10 giây.",
+		en = "FLIP [Q] switches floor and ceiling.\nTHIEF · Hack 3 stations, then tow the relic to green. Use [E] at the cage to rescue or at the last station to lure bots.\nGUARD · Capture [E]. Storm [R] flips everyone once. You can flip back during its 10s effect.",
+		vi = "ĐẢO [Q] để đổi giữa sàn và trần.\nTRỘM · Hack 3 trạm, kéo tượng về bãi xanh. Dùng [E] tại lồng để cứu hoặc tại trạm cuối để dụ robot.\nBẢO VỆ · Bắt [E]. Bão [R] đảo mọi người một lần. Có thể tự đảo lại trong 10 giây hiệu ứng.",
 	},
 }
 

@@ -1,6 +1,8 @@
 --!strict
 -- Điều khiển 3 robot bảo vệ và bot siêu trộm khi chơi solo
 
+type Vars = { [string]: string | number }
+
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -22,7 +24,6 @@ export type AICallbacks = {
 	onBotGrabRelic: (botId: string, botName: string) -> boolean,
 	onBotDropRelic: (botId: string, botName: string) -> (),
 	onBotExtractedRelic: (botName: string) -> (),
-	onAllBotsCaptured: () -> (),
 	notifyAllKey: (key: string, vars: { [string]: string | number }?) -> (),
 }
 
@@ -67,6 +68,8 @@ local callbacksRef: AICallbacks? = nil
 local guards: { GuardUnit } = {}
 local thiefBots: { AIThiefBot } = {}
 local senseAccum = 0.0
+local lureTimer = 0
+local lurePos = Vector3.zero
 
 local function makeStatusBillboard(parent: BasePart, text: string, color: Color3): TextLabel
 	local old = parent:FindFirstChild("AIStatusGui")
@@ -162,6 +165,9 @@ local function syncThiefBotVisual(b: AIThiefBot, moveDir: Vector3, dt: number)
 	local dir = if flat.Magnitude > 0.05 then flat.Unit else Vector3.new(0, 0, -1)
 	local visPos = b.pos + Vector3.new(0, bob, 0)
 	local cf = CFrame.lookAt(visPos, visPos + dir)
+	if b.pos.Y > 18 then
+		cf *= CFrame.Angles(0, 0, math.pi)
+	end
 	b.body.CFrame = cf
 	b.head.CFrame = cf * CFrame.new(0, 2.3, 0)
 end
@@ -297,7 +303,7 @@ local function spawnThiefFillBots(folder: Folder, spec: MapSpec)
 		if bb and bb:IsA("BillboardGui") then
 			bb.Size = UDim2.new(0, 110, 0, 24)
 		end
-		table.insert(thiefBots, {
+		local thief: AIThiefBot = {
 			id = "AIThief_" .. tostring(i),
 			name = names[i],
 			body = body,
@@ -307,7 +313,8 @@ local function spawnThiefFillBots(folder: Folder, spec: MapSpec)
 			captured = false,
 			carryingRelic = false,
 			walkPhase = i * 1.4,
-		})
+		}
+		table.insert(thiefBots, thief)
 	end
 end
 
@@ -322,6 +329,7 @@ function GuardAIService.resetForRound(mapFolder: Folder, mapSpec: MapSpec)
 	mapRef = mapFolder
 	activeMapRef = mapSpec
 	clearThiefBots()
+	lureTimer = 0
 	ensureGuardUnits(mapFolder, mapSpec)
 end
 
@@ -348,23 +356,19 @@ function GuardAIService.reportNoise(pos: Vector3, baseRadius: number, sourcePlay
 	end
 end
 
-function GuardAIService.hasActiveAiThiefNear(pos: Vector3, range: number): boolean
-	for _, b in ipairs(thiefBots) do
-		if not b.captured and (b.pos - pos).Magnitude <= range then
-			return true
-		end
-	end
-	return false
+function GuardAIService.distract(position: Vector3)
+	lurePos = position
+	lureTimer = GameConfig.DECOY_DURATION_SEC
 end
 
-function GuardAIService.tryCaptureAiThief(guardPos: Vector3, maxRange: number): (boolean, string?)
+function GuardAIService.tryCaptureAiThief(guardPos: Vector3, maxRange: number): (boolean, string?, boolean)
 	local cb = callbacksRef
 	local spec = activeMapRef
 	if not spec then
-		return false, nil
+		return false, nil, false
 	end
 	for _, b in ipairs(thiefBots) do
-		if not b.captured and (b.pos - guardPos).Magnitude <= maxRange then
+		if not b.captured and (b.pos - guardPos).Magnitude <= maxRange and cb and cb.hasLineOfSight(guardPos, b.pos) then
 			if b.carryingRelic then
 				b.carryingRelic = false
 				if cb then
@@ -382,13 +386,10 @@ function GuardAIService.tryCaptureAiThief(guardPos: Vector3, maxRange: number): 
 					remaining += 1
 				end
 			end
-			if remaining == 0 and cb then
-				cb.onAllBotsCaptured()
-			end
-			return true, b.name
+			return true, b.name, remaining == 0
 		end
 	end
-	return false, nil
+	return false, nil, false
 end
 
 local function stepGuardMovement(unit: GuardUnit, goal: Vector3, speed: number, dt: number): number
@@ -440,7 +441,7 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 	end
 
 	-- Tự quản lý AI Thief Bot Fill khi chơi solo ở vai Guard
-	if soloGuardMode and #Players:GetPlayers() == 1 then
+	if soloGuardMode then
 		if #thiefBots == 0 then
 			spawnThiefFillBots(folder, spec)
 		end
@@ -448,6 +449,7 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 		clearThiefBots()
 	end
 
+	lureTimer = math.max(0, lureTimer - dt)
 	-- Sense tick ~10 Hz để giữ 60 FPS ổn định
 	senseAccum += dt
 	local doSense = senseAccum >= 0.1
@@ -464,6 +466,17 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 			g.alertTimer = math.max(0, g.alertTimer - dt)
 		end
 
+		if lureTimer > 0 and g.kind ~= "LASER_PATROL" then
+			g.state = "ALERT"
+			g.targetPlayerId = 0
+			g.targetPos = lurePos
+			g.alertTimer = lureTimer
+			stepGuardMovement(g, lurePos, GameConfig.AI_SOUND_HUNTER_SPEED, dt)
+			if doSense then
+				setGuardVisualState(g)
+			end
+			continue
+		end
 		if doSense then
 			local foundTarget: Player? = nil
 			local foundDist = 999
@@ -504,7 +517,7 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 				g.alertTimer = 2.6
 				if not wasChase and g.spotToastCd <= 0 then
 					g.spotToastCd = 5.0
-					cb.notifyAllKey("toast_ai_spotted", { name = foundTarget.DisplayName })
+					cb.notifyAllKey("toast_ai_spotted", { name = foundTarget.DisplayName } :: Vars)
 				end
 				setGuardVisualState(g)
 			elseif g.state == "CHASE" and g.alertTimer <= 0 then
@@ -526,7 +539,7 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 			if tPlr and tHrp and tHrp:IsA("BasePart") then
 				local chaseSpeed = if g.kind == "SOUND_HUNTER" then GameConfig.AI_SOUND_HUNTER_SPEED elseif g.kind == "HELIPAD_WARDEN" then GameConfig.AI_WARDEN_SPEED else GameConfig.AI_CHASE_SPEED
 				stepGuardMovement(g, tHrp.Position, chaseSpeed, dt)
-				if (tHrp.Position - g.pos).Magnitude <= GameConfig.AI_CAPTURE_RANGE then
+				if (tHrp.Position - g.pos).Magnitude <= GameConfig.AI_CAPTURE_RANGE and cb.hasLineOfSight(g.pos, tHrp.Position) then
 					cb.capturePlayer(tPlr)
 					g.state = "RETURN"
 					g.targetPlayerId = 0
@@ -571,6 +584,9 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 		if not b.captured then
 			if phase == "ESCAPE" and b.carryingRelic then
 				local heliGoal = Vector3.new(spec.helipadPos.X, 3.0, spec.helipadPos.Z)
+				if math.abs(b.pos.X - heliGoal.X) > 1 then
+					heliGoal = Vector3.new(heliGoal.X, 3, 0)
+				end
 				local diffH = heliGoal - b.pos
 				if diffH.Magnitude > 0.5 then
 					local dirH = diffH.Unit
@@ -580,15 +596,20 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 				if relicInst and relicInst:IsA("BasePart") then
 					relicInst.CFrame = CFrame.new(b.pos + Vector3.new(0, 3.2, 0))
 				end
-				if diffH.Magnitude <= 8.0 then
+				if (b.pos - spec.helipadPos).Magnitude <= GameConfig.EXTRACT_RANGE then
 					b.carryingRelic = false
 					cb.onBotExtractedRelic(b.name)
 					return
 				end
 			elseif phase == "ESCAPE" and relicCarrierId == 0 and not anyBotCarrying then
 				local relicGoal = Vector3.new(spec.relicPos.X, 3.0, spec.relicPos.Z)
+				if b.pos.Y > 3.5 then
+					relicGoal = Vector3.new(b.pos.X, 3, b.pos.Z)
+				elseif math.abs(b.pos.X) > 22 and math.abs(b.pos.Z) > 1 then
+					relicGoal = Vector3.new(b.pos.X, 3, 0)
+				end
 				local diffR = relicGoal - b.pos
-				if diffR.Magnitude > 7.0 then
+				if (b.pos - spec.relicPos).Magnitude > 7.0 and diffR.Magnitude > 0.01 then
 					local dirR = diffR.Unit
 					b.pos = b.pos + dirR * math.min(diffR.Magnitude, GameConfig.AI_THIEF_FILL_SPEED * dt)
 					syncThiefBotVisual(b, dirR, dt)
@@ -599,16 +620,25 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 			else
 				local tSpec = spec.terminals[b.targetTermIdx]
 				if tSpec then
-					local goal = Vector3.new(tSpec.pos.X, 3.0, tSpec.pos.Z)
+					local height = if tSpec.onCeiling then spec.ceilingY else 3
+					local goal = Vector3.new(tSpec.pos.X, height, tSpec.pos.Z)
+					-- Use the open outer corridors, then flip vertically before approaching a ceiling terminal.
+					if not tSpec.onCeiling and b.pos.Z > 26 and math.abs(b.pos.X - goal.X) > 1 then
+						goal = Vector3.new(goal.X, 3, b.pos.Z)
+					elseif math.abs(b.pos.Y - height) > 0.5 then
+						goal = Vector3.new(b.pos.X, height, b.pos.Z)
+					elseif tSpec.onCeiling and spec.id == "orbital_station" and math.abs(b.pos.X) > 26 and math.abs(b.pos.Z - goal.Z) > 1 then
+						goal = Vector3.new(b.pos.X, height, goal.Z)
+					end
 					local diff = goal - b.pos
-					if diff.Magnitude > 4.5 then
+					if diff.Magnitude > 0.5 then
 						local dir = diff.Unit
 						b.pos = b.pos + dir * math.min(diff.Magnitude, GameConfig.AI_THIEF_FILL_SPEED * dt)
 						syncThiefBotVisual(b, dir, dt)
-					else
+					elseif phase == "INFILTRATE" and (b.pos - tSpec.pos).Magnitude <= GameConfig.HACK_RANGE and cb.hasLineOfSight(b.pos, tSpec.pos) then
 						local isDone = cb.onBotHackTerminal(b.targetTermIdx, GameConfig.AI_THIEF_HACK_RATE * dt)
 						if isDone then
-							b.targetTermIdx = (b.targetTermIdx % #spec.terminals) + 1
+							b.targetTermIdx = if b.targetTermIdx <= 2 then b.targetTermIdx + 2 else 5 - b.targetTermIdx
 						end
 					end
 				end

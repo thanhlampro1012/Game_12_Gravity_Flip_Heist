@@ -5,7 +5,7 @@ export type LangCode = "en" | "vi"
 export type TeamRole = "THIEF" | "GUARD"
 export type HeistPhase = "INTERMISSION" | "INFILTRATE" | "ESCAPE" | "ROUND_SUMMARY"
 export type GravityDir = "DOWN" | "UP"
-export type ContextAction = "NONE" | "HACK" | "GRAB" | "RESCUE" | "CAPTURE" | "STORM"
+export type ContextAction = "NONE" | "HACK" | "GRAB" | "RESCUE" | "CAPTURE" | "DECOY" | "INTERACT"
 
 export type TerminalState = {
 	index: number,
@@ -46,6 +46,7 @@ export type RoundSummary = {
 
 export type PlayerSnapshot = {
 	coins: number,
+	persistent: boolean,
 	role: TeamRole,
 	gravityDir: GravityDir,
 	flipCooldown: number,

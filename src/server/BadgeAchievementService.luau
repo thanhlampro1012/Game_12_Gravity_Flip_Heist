@@ -1,6 +1,8 @@
 --!strict
 -- Theo dõi thành tựu và cấp badge an toàn qua BadgeService
 
+type Vars = { [string]: string | number }
+
 local BadgeService = game:GetService("BadgeService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -44,7 +46,7 @@ function BadgeAchievementService.checkAndAward(
 			DataProfileService.addCoins(plr, ach.reward, false)
 			AnalyticsBridge.logEconomy(plr, true, ach.reward, DataProfileService.get(plr).coins, "Gameplay", "ach_" .. ach.id)
 			local achName = Localization.t(lang, ach.labelKey)
-			notifyKey(plr, "toast_achievement_unlocked", { name = achName, amount = ach.reward })
+			notifyKey(plr, "toast_achievement_unlocked", { name = achName, amount = ach.reward } :: Vars)
 			if ach.badgeId > 0 then
 				local bId = ach.badgeId
 				local uid = plr.UserId

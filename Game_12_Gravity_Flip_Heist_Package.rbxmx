@@ -11,6 +11,7 @@ local GameConfig = {
 	ESCAPE_SEC = 55,
 	SUMMARY_SEC = 8,
 	INTERMISSION_SEC = 8,
+	ROUND_CAPACITY = 5,
 	HACKED_NEEDED = 3,
 
 	FLIP_BASE_COOLDOWN = 2.6,
@@ -56,6 +57,8 @@ local GameConfig = {
 	CARRIER_WIN_BONUS = 80,
 	VIP_ROUND_BONUS_MULT = 0.15,
 	HACK_REWARD = 75,
+	DECOY_REWARD = 75,
+	DECOY_DURATION_SEC = 5,
 	CAPTURE_REWARD = 120,
 	RESCUE_REWARD = 100,
 	TUTORIAL_REWARD = 100,
@@ -110,7 +113,7 @@ export type LangCode = "en" | "vi"
 export type TeamRole = "THIEF" | "GUARD"
 export type HeistPhase = "INTERMISSION" | "INFILTRATE" | "ESCAPE" | "ROUND_SUMMARY"
 export type GravityDir = "DOWN" | "UP"
-export type ContextAction = "NONE" | "HACK" | "GRAB" | "RESCUE" | "CAPTURE" | "STORM"
+export type ContextAction = "NONE" | "HACK" | "GRAB" | "RESCUE" | "CAPTURE" | "DECOY" | "INTERACT"
 
 export type TerminalState = {
 	index: number,
@@ -151,6 +154,7 @@ export type RoundSummary = {
 
 export type PlayerSnapshot = {
 	coins: number,
+	persistent: boolean,
 	role: TeamRole,
 	gravityDir: GravityDir,
 	flipCooldown: number,
@@ -219,6 +223,13 @@ local Localization = {}
 export type Lang = "en" | "vi"
 
 local STRINGS: { [string]: { en: string, vi: string } } = {
+	temporary_session = { en = "NOT SAVED", vi = "KHÔNG LƯU" },
+	btn_decoy = { en = "LURE [E]", vi = "ĐÁNH LẠC HƯỚNG [E]" },
+	btn_interact = { en = "INTERACT [E]", vi = "TƯƠNG TÁC [E]" },
+	wp_decoy = { en = "Lure bots", vi = "Dụ robot" },
+	toast_decoy = { en = "Diversion! Hunter and Warden distracted for 5s.", vi = "Đã dụ robot săn âm và canh bãi đáp trong 5 giây!" },
+	toast_capture_range = { en = "Get closer to capture.", vi = "Đến gần hơn để bắt." },
+	toast_flip_first = { en = "Flip to the terminal's side.", vi = "Hãy đảo sang mặt có trạm." },
 	btn_flip = { en = "FLIP [Q]", vi = "ĐẢO [Q]" },
 	btn_hack = { en = "HACK [E]", vi = "HACK [E]" },
 	btn_grab = { en = "GRAB RELIC [E]", vi = "LẤY TƯỢNG [E]" },
@@ -245,7 +256,7 @@ local STRINGS: { [string]: { en: string, vi: string } } = {
 	banner_infiltrate = { en = "Hack 3/4 terminals (floor & ceiling) to unlock the Golden Relic!", vi = "Hack 3/4 trạm (dưới sàn & trên trần) để mở Tượng Vàng!" },
 	banner_escape = { en = "LASERS DOWN! Grab the Golden Relic & reach the Helipad!", vi = "ĐÃ TẮT LASER! Lấy Tượng Vàng chạy ra Bãi Trực Thăng!" },
 	banner_relic_grabbed = { en = "{name} grabbed the Golden Relic! Reach green Helipad!", vi = "{name} đã lấy Tượng Vàng! Chạy ra bãi trực thăng xanh lá!" },
-	banner_storm_active = { en = "GRAVITY STORM! All gravity inverted ({sec}s)", vi = "BÃO TRỌNG LỰC! Cả bảo tàng đảo ngược ({sec}s)" },
+	banner_storm_active = { en = "STORM · Flip again to recover ({sec}s)", vi = "BÃO · Có thể đảo lại ngay khi hồi xong ({sec}s)" },
 	banner_escaped_win = { en = "{name} ESCAPED with the Golden Relic! (+{reward} Coins)", vi = "{name} ĐÃ THOÁT THÂN CÙNG TƯỢNG VÀNG! (+{reward} Xu)" },
 	banner_round_over = { en = "Round over! Next heist starting soon...", vi = "Hết giờ! Chuẩn bị ván đột nhập tiếp theo..." },
 	banner_intermission = { en = "INTERMISSION · Next heist starts in {sec}s", vi = "NGHỈ GIỮA VÁN · Bắt đầu sau {sec}s" },
@@ -368,8 +379,8 @@ local STRINGS: { [string]: { en: string, vi: string } } = {
 	btn_swap_queued = { en = "QUEUED", vi = "ĐÃ CHỜ" },
 	btn_locked = { en = "LOCKED", vi = "ĐÃ KHÓA" },
 	help_body = {
-		en = "1. Press Q (or FLIP) to invert gravity smoothly between the floor and ceiling.\n2. THIEF: Hack 3 of 4 security terminals (2 floor, 2 ceiling), steal the Golden Relic, rescue caged teammates (E), and reach the green Helipad.\n3. GUARD: Catch nearby Thieves (E) or trigger Gravity Storm (R) to flip everyone for 10 seconds.",
-		vi = "1. Nhấn Q (hoặc nút ĐẢO) để đảo trọng lực mượt giữa sàn và trần nhà.\n2. SIÊU TRỘM: Hack 3/4 trạm an ninh (2 sàn, 2 trần), lấy Tượng Vàng, giải cứu đồng đội ở lồng đỏ (E) và thoát ra Bãi Trực Thăng.\n3. BẢO VỆ: Bắt Siêu Trộm ở gần (E) hoặc kích hoạt Bão Trọng Lực (R) lật ngược cả phòng trong 10 giây.",
+		en = "FLIP [Q] switches floor and ceiling.\nTHIEF · Hack 3 stations, then tow the relic to green. Use [E] at the cage to rescue or at the last station to lure bots.\nGUARD · Capture [E]. Storm [R] flips everyone once. You can flip back during its 10s effect.",
+		vi = "ĐẢO [Q] để đổi giữa sàn và trần.\nTRỘM · Hack 3 trạm, kéo tượng về bãi xanh. Dùng [E] tại lồng để cứu hoặc tại trạm cuối để dụ robot.\nBẢO VỆ · Bắt [E]. Bão [R] đảo mọi người một lần. Có thể tự đảo lại trong 10 giây hiệu ứng.",
 	},
 }
 
@@ -463,8 +474,15 @@ local function mkPart(
 	material: Enum.Material,
 	canCollide: boolean,
 	transparency: number,
-	attributes: { [string]: string | number | boolean }?
+	attributes: { Role: string, TerminalIndex: number? }?
 ): PartSpec
+	local values: { [string]: string | number | boolean } = {}
+	if attributes then
+		values.Role = attributes.Role
+		if attributes.TerminalIndex then
+			values.TerminalIndex = attributes.TerminalIndex
+		end
+	end
 	return {
 		name = name,
 		className = "Part",
@@ -474,7 +492,7 @@ local function mkPart(
 		material = material,
 		canCollide = canCollide,
 		transparency = transparency,
-		attributes = attributes,
+		attributes = if attributes then values else nil,
 	}
 end
 
@@ -692,18 +710,21 @@ return MapDefinitions
 
 local RunService = game:GetService("RunService")
 
+type PassSpec = { key: string, assetId: number, nameEn: string, priceRobux: number }
+type ProductSpec = { key: string, assetId: number, nameEn: string, coins: number, priceRobux: number }
 local MonetizationConfig = {
-	DEV_FREE_TEST_IN_STUDIO = true,
+	DEV_FREE_TEST_IN_STUDIO = false,
+	SALES_ENABLED = false,
 	GAMEPASSES = {
 		vip_heister = { key = "vip_heister", assetId = 0, nameEn = "VIP Phantom Thief", priceRobux = 149 },
 		double_coins = { key = "double_coins", assetId = 0, nameEn = "2x Heist Coins", priceRobux = 199 },
 		neon_flipgun = { key = "neon_flipgun", assetId = 0, nameEn = "Neon Gravity Gun", priceRobux = 99 },
-	},
+	} :: { [string]: PassSpec },
 	DEV_PRODUCTS = {
 		coins_s = { key = "coins_s", assetId = 0, nameEn = "+600 Coins", coins = 600, priceRobux = 49 },
 		coins_l = { key = "coins_l", assetId = 0, nameEn = "+2,400 Coins", coins = 2400, priceRobux = 149 },
 		trigger_storm = { key = "trigger_storm", assetId = 0, nameEn = "Gravity Storm Now", coins = 0, priceRobux = 39 },
-	},
+	} :: { [string]: ProductSpec },
 }
 
 function MonetizationConfig.canUseStudioFreeTest(): boolean
@@ -757,6 +778,8 @@ return RemoteNames
     </Item>
     <Item class="Script" referent="RBX1200019"><Properties><string name="Name">Server</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Khởi tạo dịch vụ và xử lý RemoteEvent phía server
+
+type Vars = { [string]: string | number }
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -814,15 +837,18 @@ MonetizationService.init({
 		AnalyticsBridge.logEconomy(plr, true, amt, DataProfileService.get(plr).coins, "IAP", "dev_product")
 		HeistRoundService.syncPlayer(plr)
 	end,
-	triggerStorm = function()
-		HeistRoundService.triggerGravityStorm()
+	receiptGranted = function(plr: Player, amount: number)
+		if amount > 0 then
+			AnalyticsBridge.logEconomy(plr, true, amount, DataProfileService.get(plr).coins, "IAP", "dev_product")
+		end
+		HeistRoundService.syncPlayer(plr)
 	end,
 	notifyKey = function(plr: Player, key: string, vars: { [string]: string | number }?)
 		HeistRoundService.notifyPlayerKey(plr, key, vars)
 	end,
 	onPassUnlocked = function(plr: Player, passKey: string)
 		if passKey == "neon_flipgun" then
-			local lang = HeistRoundService.getLanguage(plr)
+			local lang: "en" | "vi" = if HeistRoundService.getLanguage(plr) == "vi" then "vi" else "en"
 			DataProfileService.buyOrEquipSkin(plr, "neon_prism", true, lang)
 		end
 		HeistRoundService.refreshPlayerCosmetics(plr)
@@ -851,49 +877,58 @@ local function clearConns(userId: number)
 end
 
 local function onJoin(plr: Player)
-	clearConns(plr.UserId)
+	local uid = plr.UserId
+	if playerConns[uid] then
+		return
+	end
 	local conns: { RBXScriptConnection } = {}
-	playerConns[plr.UserId] = conns
-	table.insert(conns, plr.CharacterAdded:Connect(function()
-		task.wait(0.15)
-		if plr.Parent ~= nil then
-			HeistRoundService.onCharacterAdded(plr)
+	playerConns[uid] = conns
+	local loaded = DataProfileService.loadPlayer(plr)
+	if not loaded then
+		if plr.Parent then
+			plr:Kick("Chưa thể tải dữ liệu. Vui lòng vào lại. / Profile unavailable. Please rejoin.")
 		end
-	end))
-	DataProfileService.loadPlayer(plr)
+		return
+	end
+	if not plr.Parent or playerConns[uid] ~= conns then
+		DataProfileService.cleanupPlayer(uid)
+		return
+	end
 	MonetizationService.preloadPlayerPasses(plr)
 	HeistRoundService.onPlayerAdded(plr)
+	local function characterReady(character: Model)
+		local root = character:WaitForChild("HumanoidRootPart", 10)
+		if root and plr.Character == character and DataProfileService.isReady(plr) then
+			HeistRoundService.onCharacterAdded(plr)
+		end
+	end
+	table.insert(conns, plr.CharacterAdded:Connect(characterReady))
 	if plr.Character then
-		task.spawn(function()
-			task.wait(0.15)
-			if plr.Parent ~= nil and plr.Character ~= nil then
-				HeistRoundService.onCharacterAdded(plr)
-			end
-		end)
+		task.spawn(characterReady, plr.Character)
 	end
 end
 
-for _, p in ipairs(Players:GetPlayers()) do
-	onJoin(p)
-end
 Players.PlayerAdded:Connect(onJoin)
+for _, p in ipairs(Players:GetPlayers()) do
+	task.spawn(onJoin, p)
+end
 Players.PlayerRemoving:Connect(function(plr: Player)
 	clearConns(plr.UserId)
-	HeistRoundService.onPlayerRemoving(plr.UserId)
+	HeistRoundService.onPlayerRemoving(plr)
 	MonetizationService.cleanupPlayer(plr.UserId)
 	DataProfileService.cleanupPlayer(plr.UserId)
 	SecurityGuard.cleanupPlayer(plr.UserId)
 end)
 
 flipR.OnServerEvent:Connect(function(plr: Player)
-	if not SecurityGuard.checkRateLimit(plr, "flip", 0.3, 4) then
+	if not DataProfileService.isReady(plr) or not SecurityGuard.checkRateLimit(plr, "flip", 0.3, 4) then
 		return
 	end
 	HeistRoundService.handleFlipGravity(plr)
 end)
 
 actR.OnServerEvent:Connect(function(plr: Player, kindRaw: unknown)
-	if not SecurityGuard.checkRateLimit(plr, "act", 0.25, 5) then
+	if not DataProfileService.isReady(plr) or not SecurityGuard.checkRateLimit(plr, "act", 0.25, 5) then
 		return
 	end
 	if kindRaw == "interact" or kindRaw == "capture" or kindRaw == "storm" then
@@ -902,21 +937,21 @@ actR.OnServerEvent:Connect(function(plr: Player, kindRaw: unknown)
 end)
 
 swapR.OnServerEvent:Connect(function(plr: Player)
-	if not SecurityGuard.checkRateLimit(plr, "swap", 0.4, 3) then
+	if not DataProfileService.isReady(plr) or not SecurityGuard.checkRateLimit(plr, "swap", 0.4, 3) then
 		return
 	end
 	HeistRoundService.handleSwitchTeam(plr)
 end)
 
 shopR.OnServerEvent:Connect(function(plr: Player, actRaw: unknown, argRaw: unknown)
-	if not SecurityGuard.checkRateLimit(plr, "shop", 0.25, 5) then
+	if not DataProfileService.isReady(plr) or not SecurityGuard.checkRateLimit(plr, "shop", 0.25, 5) then
 		return
 	end
 	if not SecurityGuard.isSafeShortString(actRaw, 24) then
 		return
 	end
 	local act = actRaw :: string
-	local lang = HeistRoundService.getLanguage(plr)
+	local lang: "en" | "vi" = if HeistRoundService.getLanguage(plr) == "vi" then "vi" else "en"
 	if act == "upgrade" and SecurityGuard.isSafeShortString(argRaw, 32) then
 		local before = DataProfileService.get(plr).coins
 		local ok, key, vars = DataProfileService.buyUpgrade(plr, argRaw :: string, lang)
@@ -943,9 +978,9 @@ shopR.OnServerEvent:Connect(function(plr: Player, actRaw: unknown, argRaw: unkno
 		if ok then
 			AnalyticsBridge.logEconomy(plr, true, rew, DataProfileService.get(plr).coins, "TimedReward", "daily_login")
 			if unlockedSkin then
-				HeistRoundService.notifyPlayerKey(plr, "toast_daily_day7_skin", { amount = rew })
+				HeistRoundService.notifyPlayerKey(plr, "toast_daily_day7_skin", { amount = rew } :: Vars)
 			else
-				HeistRoundService.notifyPlayerKey(plr, "toast_daily_ok", { amount = rew })
+				HeistRoundService.notifyPlayerKey(plr, "toast_daily_ok", { amount = rew } :: Vars)
 			end
 			HeistRoundService.refreshPlayerCosmetics(plr)
 		else
@@ -955,7 +990,7 @@ shopR.OnServerEvent:Connect(function(plr: Player, actRaw: unknown, argRaw: unkno
 		local ok, rew = DataProfileService.claimQuest(plr)
 		if ok then
 			AnalyticsBridge.logEconomy(plr, true, rew, DataProfileService.get(plr).coins, "Gameplay", "daily_quest")
-			HeistRoundService.notifyPlayerKey(plr, "toast_quest_ok", { amount = rew })
+			HeistRoundService.notifyPlayerKey(plr, "toast_quest_ok", { amount = rew } :: Vars)
 			HeistRoundService.syncPlayer(plr)
 		else
 			HeistRoundService.notifyPlayerKey(plr, "toast_quest_incomplete", nil)
@@ -964,7 +999,7 @@ shopR.OnServerEvent:Connect(function(plr: Player, actRaw: unknown, argRaw: unkno
 		local ok, rew = DataProfileService.redeemCode(plr, argRaw :: string)
 		if ok then
 			AnalyticsBridge.logEconomy(plr, true, rew, DataProfileService.get(plr).coins, "PromoCode", "giftcode")
-			HeistRoundService.notifyPlayerKey(plr, "toast_code_ok", { amount = rew })
+			HeistRoundService.notifyPlayerKey(plr, "toast_code_ok", { amount = rew } :: Vars)
 			HeistRoundService.syncPlayer(plr)
 		else
 			HeistRoundService.notifyPlayerKey(plr, "toast_code_invalid", nil)
@@ -973,7 +1008,7 @@ shopR.OnServerEvent:Connect(function(plr: Player, actRaw: unknown, argRaw: unkno
 end)
 
 monR.OnServerEvent:Connect(function(plr: Player, kindRaw: unknown, keyRaw: unknown)
-	if not SecurityGuard.checkRateLimit(plr, "mon", 0.5, 3) then
+	if not DataProfileService.isReady(plr) or not SecurityGuard.checkRateLimit(plr, "mon", 0.5, 3) then
 		return
 	end
 	if SecurityGuard.isSafeShortString(kindRaw, 16) and SecurityGuard.isSafeShortString(keyRaw, 32) then
@@ -982,7 +1017,7 @@ monR.OnServerEvent:Connect(function(plr: Player, kindRaw: unknown, keyRaw: unkno
 end)
 
 langR.OnServerEvent:Connect(function(plr: Player, langRaw: unknown)
-	if not SecurityGuard.checkRateLimit(plr, "lang", 0.3, 4) then
+	if not DataProfileService.isReady(plr) or not SecurityGuard.checkRateLimit(plr, "lang", 0.3, 4) then
 		return
 	end
 	if langRaw == "en" or langRaw == "vi" then
@@ -991,7 +1026,7 @@ langR.OnServerEvent:Connect(function(plr: Player, langRaw: unknown)
 end)
 
 voteR.OnServerEvent:Connect(function(plr: Player, mapIdRaw: unknown)
-	if not SecurityGuard.checkRateLimit(plr, "vote", 0.3, 4) then
+	if not DataProfileService.isReady(plr) or not SecurityGuard.checkRateLimit(plr, "vote", 0.3, 4) then
 		return
 	end
 	if SecurityGuard.isSafeShortString(mapIdRaw, 32) then
@@ -1000,7 +1035,7 @@ voteR.OnServerEvent:Connect(function(plr: Player, mapIdRaw: unknown)
 end)
 
 tutR.OnServerEvent:Connect(function(plr: Player, actRaw: unknown)
-	if not SecurityGuard.checkRateLimit(plr, "tut", 0.4, 3) then
+	if not DataProfileService.isReady(plr) or not SecurityGuard.checkRateLimit(plr, "tut", 0.4, 3) then
 		return
 	end
 	if actRaw == "skip" then
@@ -1068,6 +1103,8 @@ return AnalyticsBridge
     <Item class="ModuleScript" referent="RBX1200009"><Properties><string name="Name">BadgeAchievementService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Theo dõi thành tựu và cấp badge an toàn qua BadgeService
 
+type Vars = { [string]: string | number }
+
 local BadgeService = game:GetService("BadgeService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -1111,7 +1148,7 @@ function BadgeAchievementService.checkAndAward(
 			DataProfileService.addCoins(plr, ach.reward, false)
 			AnalyticsBridge.logEconomy(plr, true, ach.reward, DataProfileService.get(plr).coins, "Gameplay", "ach_" .. ach.id)
 			local achName = Localization.t(lang, ach.labelKey)
-			notifyKey(plr, "toast_achievement_unlocked", { name = achName, amount = ach.reward })
+			notifyKey(plr, "toast_achievement_unlocked", { name = achName, amount = ach.reward } :: Vars)
 			if ach.badgeId > 0 then
 				local bId = ach.badgeId
 				local uid = plr.UserId
@@ -1130,6 +1167,8 @@ return BadgeAchievementService
     </Item>
     <Item class="ModuleScript" referent="RBX1200010"><Properties><string name="Name">DataProfileService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Lưu trữ hồ sơ người chơi với session lock, retry và kiểm tra biên lai giao dịch
+
+type Vars = { [string]: string | number }
 
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
@@ -1167,6 +1206,7 @@ export type StoredProfile = {
 	statStorms: number,
 	redeemedCodes: { [string]: boolean },
 	processedReceipts: { string },
+	stormCredits: number,
 }
 
 export type QuestSpec = {
@@ -1177,16 +1217,19 @@ export type QuestSpec = {
 }
 
 local DataProfileService = {}
-local DS_NAME = "GravityFlipHeist_LIVE_v1"
+local isStudio = game:GetService("RunService"):IsStudio()
+local DS_NAME = if isStudio then "GravityFlipHeist_STUDIO_v1" else "GravityFlipHeist_LIVE_v1"
 local SCHEMA_VERSION = 2
 local SESSION_LOCK_TTL_SEC = 300
 local MAX_RECEIPTS_FIFO = 80
 local AUTOSAVE_INTERVAL_SEC = 90
-local CURRENT_JOB_ID = if #game.JobId > 0 then game.JobId else "studio_local"
+local CURRENT_JOB_ID = if #game.JobId > 0 then game.JobId else game:GetService("HttpService"):GenerateGUID(false)
 
 local profiles: { [number]: StoredProfile } = {}
 local dirty: { [number]: boolean } = {}
 local lockOwned: { [number]: boolean } = {}
+local writing: { [number]: boolean } = {}
+local closing: { [number]: boolean } = {}
 local store: DataStore? = nil
 local autosaveAccum = 0.0
 
@@ -1235,6 +1278,7 @@ local function defaultProf(): StoredProfile
 		statStorms = 0,
 		redeemedCodes = {},
 		processedReceipts = {},
+		stormCredits = 0,
 	}
 end
 
@@ -1244,6 +1288,9 @@ local function migrateRawProfile(raw: unknown): StoredProfile
 		return p
 	end
 	local tbl = raw :: { [string]: unknown }
+	if type(tbl.stormCredits) == "number" then
+		p.stormCredits = math.max(0, math.floor(tbl.stormCredits :: number))
+	end
 	if type(tbl.coins) == "number" then
 		p.coins = math.max(0, math.floor(tbl.coins :: number))
 	end
@@ -1358,6 +1405,7 @@ local function syncStats(plr: Player, p: StoredProfile)
 		f.Parent = plr
 		ls = f
 	end
+	assert(ls, "Missing leaderstats folder")
 	local cObj = ls:FindFirstChild("Coins")
 	if not cObj then
 		local iv = Instance.new("IntValue")
@@ -1397,15 +1445,16 @@ function DataProfileService.init()
 	end
 end
 
-function DataProfileService.loadPlayer(plr: Player): StoredProfile
+function DataProfileService.loadPlayer(plr: Player): StoredProfile?
 	local loaded = defaultProf()
-	local acquiredLock = store == nil
+	local acquiredLock = false
 	if store then
 		local ds = store :: DataStore
 		local key = "u_" .. tostring(plr.UserId)
 		local ok, res = retryAsync(function()
 			local acquired: StoredProfile? = nil
 			ds:UpdateAsync(key, function(oldRaw: unknown)
+				acquired = nil
 				local nowSec = os.time()
 				if type(oldRaw) == "table" then
 					local oldTbl = oldRaw :: { [string]: unknown }
@@ -1433,16 +1482,11 @@ function DataProfileService.loadPlayer(plr: Player): StoredProfile
 		if ok and type(res) == "table" then
 			loaded = res :: StoredProfile
 			acquiredLock = true
-		else
-			-- Fallback đọc chỉ (không cướp lock, không ghi đè) khi DataStore offline/bận
-			acquiredLock = false
-			local okGet, raw = pcall(function()
-				return ds:GetAsync(key)
-			end)
-			if okGet then
-				loaded = migrateRawProfile(raw)
-			end
 		end
+	end
+	-- Offline Studio sessions are explicitly temporary. Never start a live session without a lock.
+	if not acquiredLock and not isStudio then
+		return nil
 	end
 	ensureDailyQuestCurrent(loaded)
 	profiles[plr.UserId] = loaded
@@ -1452,13 +1496,22 @@ function DataProfileService.loadPlayer(plr: Player): StoredProfile
 	return loaded
 end
 
+function DataProfileService.isReady(plr: Player): boolean
+	local uid = plr.UserId
+	return profiles[uid] ~= nil and not closing[uid] and (lockOwned[uid] == true or isStudio)
+end
+
+function DataProfileService.canPersist(plr: Player): boolean
+	return DataProfileService.isReady(plr) and store ~= nil and lockOwned[plr.UserId] == true
+end
+
 function DataProfileService.get(plr: Player): StoredProfile
 	local existing = profiles[plr.UserId]
 	if existing then
 		ensureDailyQuestCurrent(existing)
 		return existing
 	end
-	return DataProfileService.loadPlayer(plr)
+	error("Player profile is not ready")
 end
 
 function DataProfileService.getDailyQuestSpec(plr: Player): QuestSpec
@@ -1550,7 +1603,7 @@ function DataProfileService.buyUpgrade(plr: Player, upgId: string, lang: "en" | 
 	dirty[plr.UserId] = true
 	syncStats(plr, p)
 	local displayName = if lang == "vi" then specFound.nameVi else specFound.nameEn
-	return true, "toast_upg_ok", { name = displayName, level = lvl + 1 }
+	return true, "toast_upg_ok", { name = displayName, level = lvl + 1 } :: Vars
 end
 
 function DataProfileService.buyOrEquipSkin(plr: Player, skinId: string, ownsNeonPass: boolean, lang: "en" | "vi"): (boolean, string, { [string]: string | number }?)
@@ -1572,7 +1625,7 @@ function DataProfileService.buyOrEquipSkin(plr: Player, skinId: string, ownsNeon
 	if p.ownedSkins[skinId] then
 		p.equippedSkin = skinId
 		dirty[plr.UserId] = true
-		return true, "toast_skin_equipped", { name = label }
+		return true, "toast_skin_equipped", { name = label } :: Vars
 	end
 	if specFound.passKey ~= "" then
 		return false, "toast_skin_need_pass", nil
@@ -1585,7 +1638,7 @@ function DataProfileService.buyOrEquipSkin(plr: Player, skinId: string, ownsNeon
 	p.equippedSkin = skinId
 	dirty[plr.UserId] = true
 	syncStats(plr, p)
-	return true, "toast_skin_bought", { name = label }
+	return true, "toast_skin_bought", { name = label } :: Vars
 end
 
 function DataProfileService.claimDaily(plr: Player): (boolean, number, boolean)
@@ -1622,7 +1675,7 @@ function DataProfileService.claimQuest(plr: Player): (boolean, number)
 end
 
 function DataProfileService.redeemCode(plr: Player, rawCode: string): (boolean, number)
-	local code = string.upper(string.gsub(rawCode, "%s+", ""))
+	local code = string.upper((string.gsub(rawCode, "%s+", "")))
 	local rew = GameConfig.GIFTCODES[code]
 	if not rew then
 		return false, 0
@@ -1659,103 +1712,118 @@ function DataProfileService.hasProcessedReceipt(plr: Player, purchaseId: string)
 	return false
 end
 
-function DataProfileService.savePlayer(userId: number, releaseLock: boolean?): boolean
-	if not store then
-		dirty[userId] = false
-		return true
-	end
-	-- Không ghi đè nếu server này không sở hữu sessionLock (chế độ đọc chỉ fallback)
-	if not lockOwned[userId] then
+local function snapshot(profile: StoredProfile): StoredProfile
+	local copy = table.clone(profile)
+	copy.upgrades = table.clone(profile.upgrades)
+	copy.ownedSkins = table.clone(profile.ownedSkins)
+	copy.achievements = table.clone(profile.achievements)
+	copy.redeemedCodes = table.clone(profile.redeemedCodes)
+	copy.processedReceipts = table.clone(profile.processedReceipts)
+	return copy
+end
+
+-- Only the session that acquired this exact lock may write. Serialize saves and purchases.
+local function persist(userId: number, snap: StoredProfile, releaseLock: boolean): boolean
+	local ds = store
+	if not ds or not lockOwned[userId] or writing[userId] then
 		return false
 	end
-	if not dirty[userId] and not releaseLock then
-		return true
-	end
-	local snap = profiles[userId]
-	if not snap then
-		return true
-	end
-	snap.schemaVersion = SCHEMA_VERSION
-	if releaseLock then
-		snap.sessionLock = nil
-	else
-		snap.sessionLock = { jobId = CURRENT_JOB_ID, lockedAt = os.time() }
-	end
-	dirty[userId] = false
-	local ds = store :: DataStore
-	local abortedByLock = false
-	local ok = retryAsync(function()
-		abortedByLock = false
-		return ds:UpdateAsync("u_" .. tostring(userId), function(oldRaw: unknown)
-			if type(oldRaw) == "table" then
-				local oldTbl = oldRaw :: { [string]: unknown }
-				local oldLock = oldTbl.sessionLock
-				if type(oldLock) == "table" then
-					local lockTbl = oldLock :: { jobId: unknown, lockedAt: unknown }
-					local oldJob = if type(lockTbl.jobId) == "string" then lockTbl.jobId :: string else ""
-					local oldLockedAt = if type(lockTbl.lockedAt) == "number" then lockTbl.lockedAt :: number else 0
-					if oldJob ~= "" and oldJob ~= CURRENT_JOB_ID and (os.time() - oldLockedAt) < SESSION_LOCK_TTL_SEC then
-						abortedByLock = true
-						return nil
-					end
-				end
+	writing[userId] = true
+	snap.sessionLock = if releaseLock then nil else { jobId = CURRENT_JOB_ID, lockedAt = os.time() }
+	local ok, result = retryAsync(function()
+		return ds:UpdateAsync("u_" .. tostring(userId), function(raw: unknown)
+			if type(raw) ~= "table" then
+				return nil
+			end
+			local lock = (raw :: { [string]: unknown }).sessionLock
+			if type(lock) ~= "table" or (lock :: { jobId: unknown }).jobId ~= CURRENT_JOB_ID then
+				return nil
 			end
 			return snap
 		end)
 	end, 3)
-	if not ok or abortedByLock then
-		dirty[userId] = true
+	writing[userId] = nil
+	if not ok or result == nil then
+		-- An ambiguous receipt write must never be overwritten by an older snapshot.
 		return false
+	end
+	if releaseLock then
+		lockOwned[userId] = nil
 	end
 	return true
 end
 
-function DataProfileService.commitReceipt(plr: Player, purchaseId: string, applyFn: () -> ()): boolean
-	if DataProfileService.hasProcessedReceipt(plr, purchaseId) then
-		return true
+local function suspend(userId: number)
+	lockOwned[userId] = nil
+	closing[userId] = true
+	local plr = Players:GetPlayerByUserId(userId)
+	if plr then
+		plr:Kick("Không thể lưu tiến độ. Vui lòng vào lại. / Save unavailable. Please rejoin.")
 	end
-	if store ~= nil and not lockOwned[plr.UserId] then
-		return false
-	end
-	local p = DataProfileService.get(plr)
-	local prevCoins = p.coins
-	local prevReceipts: { string } = table.clone(p.processedReceipts)
-	applyFn()
-	table.insert(p.processedReceipts, purchaseId)
-	while #p.processedReceipts > MAX_RECEIPTS_FIFO do
-		table.remove(p.processedReceipts, 1)
-	end
-	dirty[plr.UserId] = true
-	local saved = DataProfileService.savePlayer(plr.UserId, false)
-	if not saved then
-		p.coins = prevCoins
-		p.processedReceipts = prevReceipts
-		syncStats(plr, p)
-		return false
-	end
-	return true
 end
 
-function DataProfileService.commitReceiptOnly(plr: Player, purchaseId: string): (boolean, boolean)
+function DataProfileService.savePlayer(userId: number, releaseLock: boolean?): boolean
+	local profile = profiles[userId]
+	if not profile or not lockOwned[userId] then
+		return false
+	end
+	if releaseLock then
+		closing[userId] = true
+		while writing[userId] do
+			task.wait(0.05)
+		end
+	elseif writing[userId] or closing[userId] then
+		return false
+	end
+	-- Refresh the lock even if this player has been idle for the entire interval.
+	dirty[userId] = false
+	local saved = persist(userId, snapshot(profile), releaseLock == true)
+	if not saved and not releaseLock then
+		suspend(userId)
+	end
+	return saved
+end
+
+function DataProfileService.commitReceipt(plr: Player, purchaseId: string, coins: number, stormCredits: number): (boolean, boolean)
+	local uid = plr.UserId
+	if not DataProfileService.canPersist(plr) or writing[uid] then
+		return false, false
+	end
 	if DataProfileService.hasProcessedReceipt(plr, purchaseId) then
 		return true, true
 	end
-	if store ~= nil and not lockOwned[plr.UserId] then
+	local profile = DataProfileService.get(plr)
+	local snap = snapshot(profile)
+	snap.coins += coins
+	snap.stormCredits += stormCredits
+	table.insert(snap.processedReceipts, purchaseId)
+	if #snap.processedReceipts > MAX_RECEIPTS_FIFO then
+		table.remove(snap.processedReceipts, 1)
+	end
+	if not persist(uid, snap, false) then
+		suspend(uid)
 		return false, false
 	end
-	local p = DataProfileService.get(plr)
-	local prevReceipts: { string } = table.clone(p.processedReceipts)
-	table.insert(p.processedReceipts, purchaseId)
-	while #p.processedReceipts > MAX_RECEIPTS_FIFO do
-		table.remove(p.processedReceipts, 1)
-	end
-	dirty[plr.UserId] = true
-	local saved = DataProfileService.savePlayer(plr.UserId, false)
-	if not saved then
-		p.processedReceipts = prevReceipts
-		return false, false
-	end
+	-- Preserve any gameplay rewards earned while UpdateAsync yielded.
+	profile.coins += coins
+	profile.stormCredits += stormCredits
+	profile.processedReceipts = snap.processedReceipts
+	syncStats(plr, profile)
 	return true, false
+end
+
+function DataProfileService.commitReceiptOnly(plr: Player, purchaseId: string): (boolean, boolean)
+	return DataProfileService.commitReceipt(plr, purchaseId, 0, 1)
+end
+
+function DataProfileService.consumeStormCredit(plr: Player): boolean
+	local profile = DataProfileService.get(plr)
+	if profile.stormCredits <= 0 or writing[plr.UserId] or not DataProfileService.isReady(plr) then
+		return false
+	end
+	profile.stormCredits -= 1
+	dirty[plr.UserId] = true
+	return true
 end
 
 function DataProfileService.heartbeat(dt: number)
@@ -1766,7 +1834,7 @@ function DataProfileService.heartbeat(dt: number)
 	autosaveAccum = 0
 	for _, plr in ipairs(Players:GetPlayers()) do
 		local uid = plr.UserId
-		if dirty[uid] then
+		if lockOwned[uid] and not writing[uid] and not closing[uid] then
 			task.spawn(function()
 				DataProfileService.savePlayer(uid, false)
 			end)
@@ -1775,7 +1843,10 @@ function DataProfileService.heartbeat(dt: number)
 end
 
 function DataProfileService.cleanupPlayer(userId: number)
-	DataProfileService.savePlayer(userId, true)
+	if lockOwned[userId] and not DataProfileService.savePlayer(userId, true) then
+		warn("[GFH] Final save failed", userId)
+	end
+	closing[userId] = nil
 	profiles[userId] = nil
 	dirty[userId] = nil
 	lockOwned[userId] = nil
@@ -1806,6 +1877,8 @@ return DataProfileService
     <Item class="ModuleScript" referent="RBX1200011"><Properties><string name="Name">GuardAIService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Điều khiển 3 robot bảo vệ và bot siêu trộm khi chơi solo
 
+type Vars = { [string]: string | number }
+
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -1827,7 +1900,6 @@ export type AICallbacks = {
 	onBotGrabRelic: (botId: string, botName: string) -> boolean,
 	onBotDropRelic: (botId: string, botName: string) -> (),
 	onBotExtractedRelic: (botName: string) -> (),
-	onAllBotsCaptured: () -> (),
 	notifyAllKey: (key: string, vars: { [string]: string | number }?) -> (),
 }
 
@@ -1872,6 +1944,8 @@ local callbacksRef: AICallbacks? = nil
 local guards: { GuardUnit } = {}
 local thiefBots: { AIThiefBot } = {}
 local senseAccum = 0.0
+local lureTimer = 0
+local lurePos = Vector3.zero
 
 local function makeStatusBillboard(parent: BasePart, text: string, color: Color3): TextLabel
 	local old = parent:FindFirstChild("AIStatusGui")
@@ -1967,6 +2041,9 @@ local function syncThiefBotVisual(b: AIThiefBot, moveDir: Vector3, dt: number)
 	local dir = if flat.Magnitude > 0.05 then flat.Unit else Vector3.new(0, 0, -1)
 	local visPos = b.pos + Vector3.new(0, bob, 0)
 	local cf = CFrame.lookAt(visPos, visPos + dir)
+	if b.pos.Y > 18 then
+		cf *= CFrame.Angles(0, 0, math.pi)
+	end
 	b.body.CFrame = cf
 	b.head.CFrame = cf * CFrame.new(0, 2.3, 0)
 end
@@ -2102,7 +2179,7 @@ local function spawnThiefFillBots(folder: Folder, spec: MapSpec)
 		if bb and bb:IsA("BillboardGui") then
 			bb.Size = UDim2.new(0, 110, 0, 24)
 		end
-		table.insert(thiefBots, {
+		local thief: AIThiefBot = {
 			id = "AIThief_" .. tostring(i),
 			name = names[i],
 			body = body,
@@ -2112,7 +2189,8 @@ local function spawnThiefFillBots(folder: Folder, spec: MapSpec)
 			captured = false,
 			carryingRelic = false,
 			walkPhase = i * 1.4,
-		})
+		}
+		table.insert(thiefBots, thief)
 	end
 end
 
@@ -2127,6 +2205,7 @@ function GuardAIService.resetForRound(mapFolder: Folder, mapSpec: MapSpec)
 	mapRef = mapFolder
 	activeMapRef = mapSpec
 	clearThiefBots()
+	lureTimer = 0
 	ensureGuardUnits(mapFolder, mapSpec)
 end
 
@@ -2153,23 +2232,19 @@ function GuardAIService.reportNoise(pos: Vector3, baseRadius: number, sourcePlay
 	end
 end
 
-function GuardAIService.hasActiveAiThiefNear(pos: Vector3, range: number): boolean
-	for _, b in ipairs(thiefBots) do
-		if not b.captured and (b.pos - pos).Magnitude <= range then
-			return true
-		end
-	end
-	return false
+function GuardAIService.distract(position: Vector3)
+	lurePos = position
+	lureTimer = GameConfig.DECOY_DURATION_SEC
 end
 
-function GuardAIService.tryCaptureAiThief(guardPos: Vector3, maxRange: number): (boolean, string?)
+function GuardAIService.tryCaptureAiThief(guardPos: Vector3, maxRange: number): (boolean, string?, boolean)
 	local cb = callbacksRef
 	local spec = activeMapRef
 	if not spec then
-		return false, nil
+		return false, nil, false
 	end
 	for _, b in ipairs(thiefBots) do
-		if not b.captured and (b.pos - guardPos).Magnitude <= maxRange then
+		if not b.captured and (b.pos - guardPos).Magnitude <= maxRange and cb and cb.hasLineOfSight(guardPos, b.pos) then
 			if b.carryingRelic then
 				b.carryingRelic = false
 				if cb then
@@ -2187,13 +2262,10 @@ function GuardAIService.tryCaptureAiThief(guardPos: Vector3, maxRange: number): 
 					remaining += 1
 				end
 			end
-			if remaining == 0 and cb then
-				cb.onAllBotsCaptured()
-			end
-			return true, b.name
+			return true, b.name, remaining == 0
 		end
 	end
-	return false, nil
+	return false, nil, false
 end
 
 local function stepGuardMovement(unit: GuardUnit, goal: Vector3, speed: number, dt: number): number
@@ -2245,7 +2317,7 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 	end
 
 	-- Tự quản lý AI Thief Bot Fill khi chơi solo ở vai Guard
-	if soloGuardMode and #Players:GetPlayers() == 1 then
+	if soloGuardMode then
 		if #thiefBots == 0 then
 			spawnThiefFillBots(folder, spec)
 		end
@@ -2253,6 +2325,7 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 		clearThiefBots()
 	end
 
+	lureTimer = math.max(0, lureTimer - dt)
 	-- Sense tick ~10 Hz để giữ 60 FPS ổn định
 	senseAccum += dt
 	local doSense = senseAccum >= 0.1
@@ -2269,6 +2342,17 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 			g.alertTimer = math.max(0, g.alertTimer - dt)
 		end
 
+		if lureTimer > 0 and g.kind ~= "LASER_PATROL" then
+			g.state = "ALERT"
+			g.targetPlayerId = 0
+			g.targetPos = lurePos
+			g.alertTimer = lureTimer
+			stepGuardMovement(g, lurePos, GameConfig.AI_SOUND_HUNTER_SPEED, dt)
+			if doSense then
+				setGuardVisualState(g)
+			end
+			continue
+		end
 		if doSense then
 			local foundTarget: Player? = nil
 			local foundDist = 999
@@ -2309,7 +2393,7 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 				g.alertTimer = 2.6
 				if not wasChase and g.spotToastCd <= 0 then
 					g.spotToastCd = 5.0
-					cb.notifyAllKey("toast_ai_spotted", { name = foundTarget.DisplayName })
+					cb.notifyAllKey("toast_ai_spotted", { name = foundTarget.DisplayName } :: Vars)
 				end
 				setGuardVisualState(g)
 			elseif g.state == "CHASE" and g.alertTimer <= 0 then
@@ -2331,7 +2415,7 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 			if tPlr and tHrp and tHrp:IsA("BasePart") then
 				local chaseSpeed = if g.kind == "SOUND_HUNTER" then GameConfig.AI_SOUND_HUNTER_SPEED elseif g.kind == "HELIPAD_WARDEN" then GameConfig.AI_WARDEN_SPEED else GameConfig.AI_CHASE_SPEED
 				stepGuardMovement(g, tHrp.Position, chaseSpeed, dt)
-				if (tHrp.Position - g.pos).Magnitude <= GameConfig.AI_CAPTURE_RANGE then
+				if (tHrp.Position - g.pos).Magnitude <= GameConfig.AI_CAPTURE_RANGE and cb.hasLineOfSight(g.pos, tHrp.Position) then
 					cb.capturePlayer(tPlr)
 					g.state = "RETURN"
 					g.targetPlayerId = 0
@@ -2376,6 +2460,9 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 		if not b.captured then
 			if phase == "ESCAPE" and b.carryingRelic then
 				local heliGoal = Vector3.new(spec.helipadPos.X, 3.0, spec.helipadPos.Z)
+				if math.abs(b.pos.X - heliGoal.X) > 1 then
+					heliGoal = Vector3.new(heliGoal.X, 3, 0)
+				end
 				local diffH = heliGoal - b.pos
 				if diffH.Magnitude > 0.5 then
 					local dirH = diffH.Unit
@@ -2385,15 +2472,20 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 				if relicInst and relicInst:IsA("BasePart") then
 					relicInst.CFrame = CFrame.new(b.pos + Vector3.new(0, 3.2, 0))
 				end
-				if diffH.Magnitude <= 8.0 then
+				if (b.pos - spec.helipadPos).Magnitude <= GameConfig.EXTRACT_RANGE then
 					b.carryingRelic = false
 					cb.onBotExtractedRelic(b.name)
 					return
 				end
 			elseif phase == "ESCAPE" and relicCarrierId == 0 and not anyBotCarrying then
 				local relicGoal = Vector3.new(spec.relicPos.X, 3.0, spec.relicPos.Z)
+				if b.pos.Y > 3.5 then
+					relicGoal = Vector3.new(b.pos.X, 3, b.pos.Z)
+				elseif math.abs(b.pos.X) > 22 and math.abs(b.pos.Z) > 1 then
+					relicGoal = Vector3.new(b.pos.X, 3, 0)
+				end
 				local diffR = relicGoal - b.pos
-				if diffR.Magnitude > 7.0 then
+				if (b.pos - spec.relicPos).Magnitude > 7.0 and diffR.Magnitude > 0.01 then
 					local dirR = diffR.Unit
 					b.pos = b.pos + dirR * math.min(diffR.Magnitude, GameConfig.AI_THIEF_FILL_SPEED * dt)
 					syncThiefBotVisual(b, dirR, dt)
@@ -2404,16 +2496,25 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 			else
 				local tSpec = spec.terminals[b.targetTermIdx]
 				if tSpec then
-					local goal = Vector3.new(tSpec.pos.X, 3.0, tSpec.pos.Z)
+					local height = if tSpec.onCeiling then spec.ceilingY else 3
+					local goal = Vector3.new(tSpec.pos.X, height, tSpec.pos.Z)
+					-- Use the open outer corridors, then flip vertically before approaching a ceiling terminal.
+					if not tSpec.onCeiling and b.pos.Z > 26 and math.abs(b.pos.X - goal.X) > 1 then
+						goal = Vector3.new(goal.X, 3, b.pos.Z)
+					elseif math.abs(b.pos.Y - height) > 0.5 then
+						goal = Vector3.new(b.pos.X, height, b.pos.Z)
+					elseif tSpec.onCeiling and spec.id == "orbital_station" and math.abs(b.pos.X) > 26 and math.abs(b.pos.Z - goal.Z) > 1 then
+						goal = Vector3.new(b.pos.X, height, goal.Z)
+					end
 					local diff = goal - b.pos
-					if diff.Magnitude > 4.5 then
+					if diff.Magnitude > 0.5 then
 						local dir = diff.Unit
 						b.pos = b.pos + dir * math.min(diff.Magnitude, GameConfig.AI_THIEF_FILL_SPEED * dt)
 						syncThiefBotVisual(b, dir, dt)
-					else
+					elseif phase == "INFILTRATE" and (b.pos - tSpec.pos).Magnitude <= GameConfig.HACK_RANGE and cb.hasLineOfSight(b.pos, tSpec.pos) then
 						local isDone = cb.onBotHackTerminal(b.targetTermIdx, GameConfig.AI_THIEF_HACK_RATE * dt)
 						if isDone then
-							b.targetTermIdx = (b.targetTermIdx % #spec.terminals) + 1
+							b.targetTermIdx = if b.targetTermIdx <= 2 then b.targetTermIdx + 2 else 5 - b.targetTermIdx
 						end
 					end
 				end
@@ -2427,6 +2528,8 @@ return GuardAIService
     </Item>
     <Item class="ModuleScript" referent="RBX1200012"><Properties><string name="Name">HeistRoundService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Quản lý vòng chơi, đảo trọng lực, bắt giữ, giải cứu và điều kiện thắng thua
+
+type Vars = { [string]: string | number }
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -2470,16 +2573,19 @@ local mapRef: Folder? = nil
 local remotesRef: RemotesBundle? = nil
 local activeMap: MapDefinitions.MapSpec = MapDefinitions.getDefaultMap()
 
-local phase: HeistPhase = "INFILTRATE"
-local phaseTimer: number = GameConfig.INFILTRATE_SEC
-local roundNumber = 1
+local phase: HeistPhase = "INTERMISSION"
+local phaseTimer: number = GameConfig.INTERMISSION_SEC
+local roundNumber = 0
+local joined: { Player } = {}
+local soloGuard = false
+local roundSize = 0
+local roundEnded = false
 local roundStartClock = os.clock()
 local terminals: { TerminalState } = {}
 local relicCarrierId = 0
 local aiBotRelicCarrierId = ""
 local relicExtracted = false
 local cageRescueProgress = 0.0
-local queuedStorm = false
 local activeSummaryBase: {
 	winnerRole: TeamRole,
 	reasonKey: string,
@@ -2541,7 +2647,7 @@ local function notifyAllKey(key: string, vars: { [string]: string | number }?)
 	if not remotesRef then
 		return
 	end
-	for _, plr in ipairs(Players:GetPlayers()) do
+	for _, plr in ipairs(joined) do
 		notifyPlayerKey(plr, key, vars)
 	end
 end
@@ -2579,7 +2685,7 @@ local function detachRelicCable()
 			end
 		end
 	end
-	for _, plr in ipairs(Players:GetPlayers()) do
+	for _, plr in ipairs(joined) do
 		local ch = plr.Character
 		local hrp = if ch then ch:FindFirstChild("HumanoidRootPart") else nil
 		if hrp then
@@ -2630,7 +2736,7 @@ local function resetRelicToPedestal(broadcastDrop: boolean, droppedByName: strin
 	relicCarrierId = 0
 	aiBotRelicCarrierId = ""
 	detachRelicCable()
-	if oldCarrierId > 0 then
+	if oldCarrierId ~= 0 then
 		local oldPlr = Players:GetPlayerByUserId(oldCarrierId)
 		if oldPlr and not playerCaptured[oldCarrierId] then
 			local ch = oldPlr.Character
@@ -2648,7 +2754,7 @@ local function resetRelicToPedestal(broadcastDrop: boolean, droppedByName: strin
 		end
 	end
 	if broadcastDrop and droppedByName then
-		notifyAllKey("toast_relic_returned", { name = droppedByName })
+		notifyAllKey("toast_relic_returned", { name = droppedByName } :: Vars)
 		if phase == "ESCAPE" then
 			setBannerKey("banner_escape", nil)
 		end
@@ -2692,7 +2798,7 @@ local function countThiefStates(): (number, number, number)
 	local activeTotal = 0
 	local freeCount = 0
 	local capturedCount = 0
-	for _, plr in ipairs(Players:GetPlayers()) do
+	for _, plr in ipairs(joined) do
 		local uid = plr.UserId
 		if not playerSpectating[uid] and (playerRole[uid] or "THIEF") == "THIEF" then
 			activeTotal += 1
@@ -2707,7 +2813,7 @@ local function countThiefStates(): (number, number, number)
 end
 
 local function computeGuardChancePct(uid: number): number
-	local players = Players:GetPlayers()
+	local players = joined
 	if #players <= 1 then
 		return if (playerRole[uid] or "THIEF") == "GUARD" then 100 else 0
 	end
@@ -2907,7 +3013,7 @@ end
 
 local function computeSpectateTargets(): { SpectateTarget }
 	local list: { SpectateTarget } = {}
-	for _, plr in ipairs(Players:GetPlayers()) do
+	for _, plr in ipairs(joined) do
 		local uid = plr.UserId
 		if not playerSpectating[uid] and not playerEliminated[uid] and plr.Character ~= nil then
 			table.insert(list, { userId = uid, name = plr.DisplayName })
@@ -2932,35 +3038,22 @@ local function computeContextAction(plr: Player): ContextAction
 	local myPos = hrp.Position
 	local role = playerRole[uid] or "THIEF"
 	if role == "GUARD" then
-		for _, other in ipairs(Players:GetPlayers()) do
-			local oUid = other.UserId
-			if other ~= plr and not playerSpectating[oUid] and not playerEliminated[oUid] and (playerRole[oUid] or "THIEF") == "THIEF" and not playerCaptured[oUid] then
-				local oChar = other.Character
-				local oHrp = if oChar then oChar:FindFirstChild("HumanoidRootPart") else nil
-				if oHrp and oHrp:IsA("BasePart") and (oHrp.Position - myPos).Magnitude <= GameConfig.CAPTURE_RANGE then
-					return "CAPTURE"
-				end
-			end
-		end
-		if GuardAIService.hasActiveAiThiefNear(myPos, GameConfig.CAPTURE_RANGE) then
-			return "CAPTURE"
-		end
-		return "STORM"
+		return "CAPTURE"
 	end
 
 	local _active, _free, capCount = countThiefStates()
 	if capCount > 0 and (myPos - activeMap.cagePos).Magnitude <= GameConfig.GRAB_RANGE then
 		return "RESCUE"
 	end
-	if phase == "ESCAPE" and relicCarrierId == 0 and (myPos - activeMap.relicPos).Magnitude <= GameConfig.GRAB_RANGE then
+	if phase == "ESCAPE" and relicCarrierId == 0 and aiBotRelicCarrierId == "" and (myPos - activeMap.relicPos).Magnitude <= GameConfig.GRAB_RANGE then
 		return "GRAB"
 	end
 	for _, tm in ipairs(terminals) do
 		if not tm.hacked and (myPos - activeMap.terminals[tm.index].pos).Magnitude <= GameConfig.HACK_RANGE then
-			return "HACK"
+			return if phase == "ESCAPE" then "DECOY" else "HACK"
 		end
 	end
-	return "HACK"
+	return if phase == "ESCAPE" then "INTERACT" else "HACK"
 end
 
 local function computeMapOptions(): { GameTypes.MapOptionInfo }
@@ -2991,13 +3084,13 @@ local function checkTutorialProgress(plr: Player)
 		if DataProfileService.completeTutorial(plr, GameConfig.TUTORIAL_REWARD) then
 			AnalyticsBridge.logOnboardingStep(plr, 4, "TutorialComplete")
 			AnalyticsBridge.logEconomy(plr, true, GameConfig.TUTORIAL_REWARD, DataProfileService.get(plr).coins, "Onboarding", "tutorial_complete")
-			notifyPlayerKey(plr, "toast_tutorial_done", { amount = GameConfig.TUTORIAL_REWARD })
+			notifyPlayerKey(plr, "toast_tutorial_done", { amount = GameConfig.TUTORIAL_REWARD } :: Vars)
 		end
 	end
 end
 
 local function syncPlayer(plr: Player)
-	if not remotesRef then
+	if not remotesRef or not playerRole[plr.UserId] then
 		return
 	end
 	local uid = plr.UserId
@@ -3037,6 +3130,7 @@ local function syncPlayer(plr: Player)
 		roundSummary = summaryOut,
 		playerData = {
 			coins = prof.coins,
+			persistent = DataProfileService.canPersist(plr),
 			role = playerRole[uid] or "THIEF",
 			gravityDir = playerGrav[uid] or "DOWN",
 			flipCooldown = math.max(0, math.ceil((playerFlipCd[uid] or 0) * 10) / 10),
@@ -3082,7 +3176,7 @@ local function syncPlayer(plr: Player)
 end
 
 local function syncAll()
-	for _, plr in ipairs(Players:GetPlayers()) do
+	for _, plr in ipairs(joined) do
 		syncPlayer(plr)
 	end
 end
@@ -3097,9 +3191,10 @@ local function addRoundCoins(plr: Player, amount: number, doublePass: boolean)
 end
 
 local function finishRound(winnerRole: TeamRole, reasonKey: string, carrierWinId: number?)
-	if phase == "ROUND_SUMMARY" or phase == "INTERMISSION" then
+	if roundEnded or phase == "ROUND_SUMMARY" or phase == "INTERMISSION" then
 		return
 	end
+	roundEnded = true
 	local dur = math.max(1, math.floor(os.clock() - roundStartClock))
 	stormTimer = 0
 	wasStormActive = false
@@ -3111,7 +3206,7 @@ local function finishRound(winnerRole: TeamRole, reasonKey: string, carrierWinId
 	local mvpValue = 0
 	local bestScore = -1
 
-	for _, plr in ipairs(Players:GetPlayers()) do
+	for _, plr in ipairs(joined) do
 		local uid = plr.UserId
 		if playerCaptured[uid] then
 			playerCaptured[uid] = false
@@ -3218,7 +3313,7 @@ local function captureThief(thief: Player, captor: Player?): boolean
 		LeaderboardService.recordScore(captor.UserId, captor.DisplayName, cProf.heistWins, cProf.guardCaptures)
 	end
 	fireVfx("capture", activeMap.cagePos, nil)
-	notifyAllKey("toast_captured", { name = thief.DisplayName })
+	notifyAllKey("toast_captured", { name = thief.DisplayName } :: Vars)
 
 	local activeTotal, freeCount, _cap = countThiefStates()
 	if (phase == "INFILTRATE" or phase == "ESCAPE") and activeTotal > 0 and freeCount == 0 then
@@ -3242,7 +3337,7 @@ local function releaseCapturedThief(target: Player, rescuer: Player?)
 	end
 	applyRescueShieldVisual(target)
 	fireVfx("rescue", activeMap.cageReleasePos, nil)
-	notifyPlayerKey(target, "toast_immune_active", { sec = GameConfig.RESCUE_IMMUNE_SEC })
+	notifyPlayerKey(target, "toast_immune_active", { sec = GameConfig.RESCUE_IMMUNE_SEC } :: Vars)
 	if rescuer then
 		addRoundCoins(rescuer, GameConfig.RESCUE_REWARD, MonetizationService.hasGamepass(rescuer, "double_coins"))
 		roundRescues[rescuer.UserId] = (roundRescues[rescuer.UserId] or 0) + 1
@@ -3251,7 +3346,7 @@ local function releaseCapturedThief(target: Player, rescuer: Player?)
 		BadgeAchievementService.checkAndAward(rescuer, playerLang[rescuer.UserId] or "en", notifyPlayerKey)
 		tutDidObj[rescuer.UserId] = true
 		checkTutorialProgress(rescuer)
-		notifyAllKey("toast_rescued", { name = rescuer.DisplayName, target = target.DisplayName })
+		notifyAllKey("toast_rescued", { name = rescuer.DisplayName, target = target.DisplayName } :: Vars)
 	end
 end
 
@@ -3276,7 +3371,7 @@ function HeistRoundService.onCharacterAdded(plr: Player)
 		resetRelicToPedestal(true, plr.DisplayName)
 	end
 	local isCap = playerCaptured[uid] == true
-	setMovementLocked(plr, isCap)
+	setMovementLocked(plr, isCap or playerSpectating[uid] == true)
 	if isCap then
 		local ch = plr.Character
 		local hrp = if ch then ch:FindFirstChild("HumanoidRootPart") else nil
@@ -3301,6 +3396,9 @@ function HeistRoundService.notifyPlayerKey(plr: Player, key: string, vars: { [st
 end
 
 local function applyTerminalHackProgress(termIndex: number, deltaProgress: number, hacker: Player?): boolean
+	if phase ~= "INFILTRATE" then
+		return false
+	end
 	local tm = terminals[termIndex]
 	if not tm then
 		return true
@@ -3323,7 +3421,7 @@ local function applyTerminalHackProgress(termIndex: number, deltaProgress: numbe
 			tutDidObj[hacker.UserId] = true
 			checkTutorialProgress(hacker)
 			addRoundCoins(hacker, GameConfig.HACK_REWARD, MonetizationService.hasGamepass(hacker, "double_coins"))
-			notifyAllKey("toast_hacked", { name = hacker.DisplayName, label = tm.label })
+			notifyAllKey("toast_hacked", { name = hacker.DisplayName, label = tm.label } :: Vars)
 		end
 		if mapRef then
 			local part = mapRef:FindFirstChild("Terminal_" .. tostring(tm.index))
@@ -3369,7 +3467,7 @@ function HeistRoundService.init(mapFolder: Folder, remotes: RemotesBundle)
 		getNoiseRadius = getSilentDetectRadius,
 		isTargetValid = function(plr: Player): boolean
 			local uid = plr.UserId
-			return not playerSpectating[uid] and not playerEliminated[uid] and (playerRole[uid] or "THIEF") == "THIEF" and not playerCaptured[uid]
+			return playerRole[uid] == "THIEF" and not playerSpectating[uid] and not playerEliminated[uid] and not playerCaptured[uid]
 		end,
 		capturePlayer = function(plr: Player)
 			captureThief(plr, nil)
@@ -3382,8 +3480,8 @@ function HeistRoundService.init(mapFolder: Folder, remotes: RemotesBundle)
 				return false
 			end
 			aiBotRelicCarrierId = botId
-			setBannerKey("banner_relic_grabbed", { name = botName })
-			notifyAllKey("toast_ai_bot_relic", { bot = botName })
+			setBannerKey("banner_relic_grabbed", { name = botName } :: Vars)
+			notifyAllKey("toast_ai_bot_relic", { bot = botName } :: Vars)
 			syncAll()
 			return true
 		end,
@@ -3401,18 +3499,18 @@ function HeistRoundService.init(mapFolder: Folder, remotes: RemotesBundle)
 				finishRound("THIEF", "summary_reason_escaped", nil)
 			end
 		end,
-		onAllBotsCaptured = function()
-			if phase == "INFILTRATE" or phase == "ESCAPE" then
-				finishRound("GUARD", "summary_reason_all_captured", nil)
-			end
-		end,
 		notifyAllKey = notifyAllKey,
 	})
 end
 
 function HeistRoundService.onPlayerAdded(plr: Player)
 	local uid = plr.UserId
-	local inProgress = (phase == "INFILTRATE" or phase == "ESCAPE") and #Players:GetPlayers() >= 2
+	playerLang[uid] = Localization.detectLang(plr.LocaleId)
+	if table.find(joined, plr) then
+		return
+	end
+	table.insert(joined, plr)
+	local inProgress = phase == "INFILTRATE" or phase == "ESCAPE"
 	playerRole[uid] = "THIEF"
 	pendingRolePref[uid] = nil
 	guardWeight[uid] = 1
@@ -3435,17 +3533,20 @@ function HeistRoundService.onPlayerAdded(plr: Player)
 		AnalyticsBridge.logOnboardingStep(plr, 1, "Joined")
 	end
 	if inProgress then
+		setMovementLocked(plr, true)
 		notifyPlayerKey(plr, "toast_spectate_join", nil)
 	end
 	syncPlayer(plr)
 end
 
-function HeistRoundService.onPlayerRemoving(userId: number)
-	local leavingName = "Player"
-	local plr = Players:GetPlayerByUserId(userId)
-	if plr then
-		leavingName = plr.DisplayName
+function HeistRoundService.onPlayerRemoving(plr: Player)
+	local userId = plr.UserId
+	local index = table.find(joined, plr)
+	if not index then
+		return
 	end
+	table.remove(joined, index)
+	local leavingName = plr.DisplayName
 	if relicCarrierId == userId then
 		resetRelicToPedestal(true, leavingName)
 	end
@@ -3473,23 +3574,23 @@ function HeistRoundService.onPlayerRemoving(userId: number)
 	roundCaptures[userId] = nil
 	roundCoinsEarned[userId] = nil
 	if phase == "INFILTRATE" or phase == "ESCAPE" then
-		local activeTotal, freeCount, _cap = countThiefStates()
-		if activeTotal > 0 and freeCount == 0 then
+		local activeTotal, freeCount = countThiefStates()
+		if activeTotal == 0 and (not soloGuard or wasGuard) then
+			-- Nobody remains to play the objective. Cancel without awarding a win.
+			phase = "INTERMISSION"
+			phaseTimer = GameConfig.INTERMISSION_SEC
+			stormTimer = 0
+			wasStormActive = false
+			soloGuard = false
+			resetTerminals()
+			if mapRef then
+				GuardAIService.resetForRound(mapRef, activeMap)
+			end
+		elseif activeTotal > 0 and freeCount == 0 then
 			finishRound("GUARD", "summary_reason_all_captured", nil)
 			return
-		end
-		if wasGuard and freeCount > 0 then
-			local hasOtherGuard = false
-			for _, other in ipairs(Players:GetPlayers()) do
-				local oUid = other.UserId
-				if oUid ~= userId and not playerSpectating[oUid] and (playerRole[oUid] or "THIEF") == "GUARD" then
-					hasOtherGuard = true
-					break
-				end
-			end
-			if not hasOtherGuard then
-				notifyAllKey("toast_guard_left", nil)
-			end
+		elseif wasGuard then
+			notifyAllKey("toast_guard_left", nil)
 		end
 	end
 	syncAll()
@@ -3518,7 +3619,7 @@ function HeistRoundService.handleVoteMap(plr: Player, mapId: string)
 	AnalyticsBridge.logCustom(plr, "MapVoted_" .. mapId, 1)
 	local spec = MapDefinitions.getMap(mapId)
 	local mapName = if (playerLang[plr.UserId] or "en") == "vi" then spec.nameVi else spec.nameEn
-	notifyPlayerKey(plr, "toast_vote_cast", { map = mapName })
+	notifyPlayerKey(plr, "toast_vote_cast", { map = mapName } :: Vars)
 	syncAll()
 end
 
@@ -3529,18 +3630,14 @@ function HeistRoundService.handleTutorialAction(plr: Player, action: string)
 	end
 end
 
-function HeistRoundService.triggerGravityStorm()
+local function triggerGravityStorm(source: Player)
 	if phase ~= "INFILTRATE" and phase ~= "ESCAPE" then
-		-- Xếp hàng kích hoạt ngay khi ván mới bắt đầu thay vì lãng phí lúc nghỉ/tổng kết
-		queuedStorm = true
-		notifyAllKey("toast_storm_queued", nil)
-		syncAll()
 		return
 	end
 	stormTimer = GameConfig.STORM_DURATION_SEC
 	stormCooldown = GameConfig.STORM_COOLDOWN_SEC
 	wasStormActive = true
-	for _, plr in ipairs(Players:GetPlayers()) do
+	for _, plr in ipairs(joined) do
 		local uid = plr.UserId
 		if not playerCaptured[uid] and not playerEliminated[uid] and not playerSpectating[uid] then
 			local nextDir: GravityDir = if (playerGrav[uid] or "DOWN") == "DOWN" then "UP" else "DOWN"
@@ -3549,17 +3646,17 @@ function HeistRoundService.triggerGravityStorm()
 			applyGravitySnap(plr, nextDir, false)
 		end
 	end
-	setBannerKey("banner_storm_active", { sec = math.ceil(stormTimer) })
-	notifyAllKey("banner_storm_active", { sec = math.ceil(stormTimer) })
-	local firstPlr = Players:GetPlayers()[1]
-	if firstPlr then
-		AnalyticsBridge.logCustom(firstPlr, "StormTriggered", 1)
-	end
+	setBannerKey("banner_storm_active", { sec = math.ceil(stormTimer) } :: Vars)
+	notifyAllKey("banner_storm_active", { sec = math.ceil(stormTimer) } :: Vars)
+	AnalyticsBridge.logCustom(source, "StormTriggered", 1)
 	fireVfx("storm_start", nil, nil)
 	syncAll()
 end
 
 function HeistRoundService.handleFlipGravity(plr: Player)
+	if phase ~= "INFILTRATE" and phase ~= "ESCAPE" then
+		return
+	end
 	local uid = plr.UserId
 	if playerCaptured[uid] or playerEliminated[uid] or playerSpectating[uid] then
 		return
@@ -3598,14 +3695,14 @@ function HeistRoundService.handleSwitchTeam(plr: Player)
 		notifyPlayerKey(plr, "toast_cannot_swap_captured", nil)
 		return
 	end
-	local cur: TeamRole = playerRole[uid] or "THIEF"
+	local cur: TeamRole = pendingRolePref[uid] or playerRole[uid] or "THIEF"
 	local nxt: TeamRole = if cur == "THIEF" then "GUARD" else "THIEF"
 
-	if (phase == "INFILTRATE" or phase == "ESCAPE") and #Players:GetPlayers() >= 2 then
+	if phase == "INFILTRATE" or phase == "ESCAPE" or #joined >= 2 then
 		pendingRolePref[uid] = nxt
 		local lang: Lang = playerLang[uid] or "en"
 		local roleLabel = Localization.t(lang, if nxt == "GUARD" then "role_guard" else "role_thief")
-		notifyPlayerKey(plr, "toast_swap_queued", { role = roleLabel })
+		notifyPlayerKey(plr, "toast_swap_queued", { role = roleLabel } :: Vars)
 		syncPlayer(plr)
 		return
 	end
@@ -3644,7 +3741,7 @@ function HeistRoundService.handleHeistAction(plr: Player, actionKind: string)
 			local nearestThief: Player? = nil
 			local nearestDist = GameConfig.CAPTURE_RANGE + 0.01
 			local blockedByWall = false
-			for _, other in ipairs(Players:GetPlayers()) do
+			for _, other in ipairs(joined) do
 				local oUid = other.UserId
 				if other ~= plr and not playerSpectating[oUid] and not playerEliminated[oUid] and (playerRole[oUid] or "THIEF") == "THIEF" and not playerCaptured[oUid] then
 					local oChar = other.Character
@@ -3665,6 +3762,10 @@ function HeistRoundService.handleHeistAction(plr: Player, actionKind: string)
 				end
 			end
 			if nearestThief then
+				if (playerRescueImmune[nearestThief.UserId] or 0) > 0 then
+					notifyPlayerKey(plr, "toast_capture_immune", nil)
+					return
+				end
 				playerCaptureCd[uid] = GameConfig.CAPTURE_COOLDOWN_SEC
 				tutDidHack[uid] = true
 				tutDidObj[uid] = true
@@ -3672,7 +3773,7 @@ function HeistRoundService.handleHeistAction(plr: Player, actionKind: string)
 				captureThief(nearestThief, plr)
 				syncAll()
 			else
-				local hitBot, botName = GuardAIService.tryCaptureAiThief(myPos, GameConfig.CAPTURE_RANGE)
+				local hitBot, botName, lastBot = GuardAIService.tryCaptureAiThief(myPos, GameConfig.CAPTURE_RANGE)
 				if hitBot and botName then
 					playerCaptureCd[uid] = GameConfig.CAPTURE_COOLDOWN_SEC
 					tutDidHack[uid] = true
@@ -3685,33 +3786,52 @@ function HeistRoundService.handleHeistAction(plr: Player, actionKind: string)
 					local cProf = DataProfileService.get(plr)
 					LeaderboardService.recordScore(uid, plr.DisplayName, cProf.heistWins, cProf.guardCaptures)
 					fireVfx("capture", activeMap.cagePos, nil)
-					notifyAllKey("toast_ai_bot_captured", { name = plr.DisplayName, bot = botName })
-					syncAll()
-				elseif blockedByWall then
-					notifyPlayerKey(plr, "toast_capture_blocked_los", nil)
+					notifyAllKey("toast_ai_bot_captured", { name = plr.DisplayName, bot = botName } :: Vars)
+					if lastBot then
+						finishRound("GUARD", "summary_reason_all_captured", nil)
+					else
+						syncAll()
+					end
+				else
+					notifyPlayerKey(plr, if blockedByWall then "toast_capture_blocked_los" else "toast_capture_range", nil)
 				end
 			end
 			return
 		end
 		if actionKind == "storm" then
 			if stormCooldown > 0 then
-				notifyPlayerKey(plr, "toast_storm_cooldown", { sec = math.ceil(stormCooldown) })
+				notifyPlayerKey(plr, "toast_storm_cooldown", { sec = math.ceil(stormCooldown) } :: Vars)
 			else
-				HeistRoundService.triggerGravityStorm()
+				triggerGravityStorm(plr)
 			end
 		end
 		return
 	end
 
 	if actionKind == "interact" and role == "THIEF" then
+		local action = computeContextAction(plr)
 		-- 1. Hack trạm an ninh gần nhất
 		local chipLvl = DataProfileService.get(plr).upgrades.hack_chip or 0
 		local boost = 34 + chipLvl * 8
 		for _, tm in ipairs(terminals) do
-			if not tm.hacked then
+			if (action == "HACK" or action == "DECOY") and not tm.hacked then
 				local tPos = activeMap.terminals[tm.index].pos
 				if (myPos - tPos).Magnitude <= GameConfig.HACK_RANGE and hasLineOfSight(myPos, tPos, nil) then
-					applyTerminalHackProgress(tm.index, boost, plr)
+					if tm.onCeiling ~= (playerGrav[uid] == "UP") then
+						notifyPlayerKey(plr, "toast_flip_first", nil)
+						return
+					end
+					if action == "DECOY" then
+						tm.hacked = true
+						tm.progress = 100
+						GuardAIService.distract(tPos)
+						fireVfx("hack_done", tPos, nil)
+						notifyAllKey("toast_decoy", nil)
+						AnalyticsBridge.logCustom(plr, "DecoyUsed", 1)
+						addRoundCoins(plr, GameConfig.DECOY_REWARD, doublePass)
+					else
+						applyTerminalHackProgress(tm.index, boost, plr)
+					end
 					syncAll()
 					return
 				end
@@ -3719,7 +3839,7 @@ function HeistRoundService.handleHeistAction(plr: Player, actionKind: string)
 		end
 
 		-- 2. Cướp Tượng Vàng (gắn dây cáp 3D + giảm nhẹ tốc độ chạy + kiểm tra LOS bỏ qua bệ tượng)
-		if phase == "ESCAPE" and relicCarrierId == 0 and aiBotRelicCarrierId == "" and (myPos - activeMap.relicPos).Magnitude <= GameConfig.GRAB_RANGE then
+		if action == "GRAB" then
 			local pedIgnore: { Instance }? = nil
 			if mapRef then
 				local ped = mapRef:FindFirstChild("RelicPedestal")
@@ -3727,7 +3847,7 @@ function HeistRoundService.handleHeistAction(plr: Player, actionKind: string)
 					pedIgnore = { ped }
 				end
 			end
-			if hasLineOfSight(myPos, activeMap.relicPos, pedIgnore) then
+			if char and hasLineOfSight(myPos, activeMap.relicPos, pedIgnore) then
 				relicCarrierId = uid
 				attachRelicCable(plr)
 				local hum = char:FindFirstChildOfClass("Humanoid")
@@ -3740,16 +3860,16 @@ function HeistRoundService.handleHeistAction(plr: Player, actionKind: string)
 						relic.Transparency = 0.1
 					end
 				end
-				setBannerKey("banner_relic_grabbed", { name = plr.DisplayName })
+				setBannerKey("banner_relic_grabbed", { name = plr.DisplayName } :: Vars)
 				syncAll()
 				return
 			end
 		end
 
 		-- 3. Giải cứu đồng đội có thanh tiến độ, kiểm tra LOS & miễn nhiễm 2.5s
-		if (myPos - activeMap.cagePos).Magnitude <= GameConfig.GRAB_RANGE and hasLineOfSight(myPos, activeMap.cagePos, nil) then
+		if action == "RESCUE" and hasLineOfSight(myPos, activeMap.cagePos, nil) then
 			local targetToRescue: Player? = nil
-			for _, other in ipairs(Players:GetPlayers()) do
+			for _, other in ipairs(joined) do
 				if playerCaptured[other.UserId] then
 					targetToRescue = other
 					break
@@ -3761,7 +3881,7 @@ function HeistRoundService.handleHeistAction(plr: Player, actionKind: string)
 					cageRescueProgress = 0
 					releaseCapturedThief(targetToRescue, plr)
 				else
-					notifyPlayerKey(plr, "toast_rescue_progress", { pct = math.floor(cageRescueProgress) })
+					notifyPlayerKey(plr, "toast_rescue_progress", { pct = math.floor(cageRescueProgress) } :: Vars)
 				end
 				syncAll()
 				return
@@ -3776,7 +3896,7 @@ local function assignRolesForNewRound(players: { Player })
 			local uid = plr.UserId
 			local pref = pendingRolePref[uid]
 			if pref then
-				playerRole[uid] = pref
+				playerRole[uid] = if pref == "GUARD" then "GUARD" else "THIEF"
 				pendingRolePref[uid] = nil
 			end
 		end
@@ -3825,7 +3945,7 @@ local function pickNextMapId(): string
 		hasVotes = true
 	end
 	if not hasVotes then
-		return order[(roundNumber % #order) + 1]
+		return order[((roundNumber - 1) % #order) + 1]
 	end
 	local best = -1
 	local winners: { string } = {}
@@ -3852,6 +3972,8 @@ local function startNewRound()
 	cageRescueProgress = 0
 	activeSummaryBase = nil
 
+	roundEnded = false
+	stormCooldown = 0
 	local nextMapId = pickNextMapId()
 	mapVotes = {}
 	if nextMapId ~= activeMap.id then
@@ -3861,9 +3983,9 @@ local function startNewRound()
 		local rotor = newFolder:FindFirstChild("HeliRotor")
 		heliRotorBasePos = if rotor and rotor:IsA("BasePart") then rotor.Position else nil
 		LeaderboardService.attachToMap(newFolder, newSpec)
-		for _, plr in ipairs(Players:GetPlayers()) do
+		for _, plr in ipairs(joined) do
 			local mName = if (playerLang[plr.UserId] or "en") == "vi" then newSpec.nameVi else newSpec.nameEn
-			notifyPlayerKey(plr, "toast_map_loaded", { map = mName })
+			notifyPlayerKey(plr, "toast_map_loaded", { map = mName } :: Vars)
 		end
 	end
 
@@ -3872,8 +3994,28 @@ local function startNewRound()
 		GuardAIService.resetForRound(mapRef, activeMap)
 	end
 
-	local players = Players:GetPlayers()
+	local players: { Player } = {}
+	for i, plr in ipairs(joined) do
+		local playing = i <= GameConfig.ROUND_CAPACITY
+		playerSpectating[plr.UserId] = not playing
+		if playing then
+			table.insert(players, plr)
+		else
+			setMovementLocked(plr, true)
+		end
+	end
+	roundSize = #players
+	soloGuard = false
 	assignRolesForNewRound(players)
+	if roundSize == 1 then
+		soloGuard = playerRole[players[1].UserId] == "GUARD"
+	elseif #joined > roundSize then
+		-- Rotate overflow into the next match.
+		for _, plr in ipairs(players) do
+			table.remove(joined, 1)
+			table.insert(joined, plr)
+		end
+	end
 	for idx, plr in ipairs(players) do
 		local uid = plr.UserId
 		playerCaptured[uid] = false
@@ -3882,6 +4024,8 @@ local function startNewRound()
 		playerSpectating[uid] = false
 		playerRescueImmune[uid] = 0
 		playerCaptureCd[uid] = 0
+		playerFlipCd[uid] = 0
+		playerLaserCooldown[uid] = 0
 		playerGrav[uid] = "DOWN"
 		roundHacks[uid] = 0
 		roundRescues[uid] = 0
@@ -3901,23 +4045,16 @@ local function startNewRound()
 		end
 	end
 	setBannerKey("banner_infiltrate", nil)
-	if queuedStorm then
-		queuedStorm = false
-		HeistRoundService.triggerGravityStorm()
-		return
-	end
 	syncAll()
 end
 
 function HeistRoundService.heartbeat(dt: number)
 	-- Server Idle Pause: tránh chạy AI/laser/timer khi không có người chơi
-	if #Players:GetPlayers() == 0 then
-		if phase ~= "INFILTRATE" or phaseTimer < GameConfig.INFILTRATE_SEC then
-			phase = "INFILTRATE"
-			phaseTimer = GameConfig.INFILTRATE_SEC
-			stormTimer = 0
-			wasStormActive = false
-		end
+	if #joined == 0 then
+		phase = "INTERMISSION"
+		phaseTimer = GameConfig.INTERMISSION_SEC
+		stormTimer = 0
+		wasStormActive = false
 		return
 	end
 	clockTimeAccum += dt
@@ -3925,12 +4062,12 @@ function HeistRoundService.heartbeat(dt: number)
 
 	if stormTimer > 0 then
 		stormTimer = math.max(0, stormTimer - dt)
-		setBannerKey("banner_storm_active", { sec = math.ceil(stormTimer) })
+		setBannerKey("banner_storm_active", { sec = math.ceil(stormTimer) } :: Vars)
 	elseif wasStormActive then
 		wasStormActive = false
 		fireVfx("storm_end", nil, nil)
 		notifyAllKey("toast_storm_end", nil)
-		for _, plr in ipairs(Players:GetPlayers()) do
+		for _, plr in ipairs(joined) do
 			local uid = plr.UserId
 			if not playerSpectating[uid] and not playerEliminated[uid] and not playerCaptured[uid] then
 				DataProfileService.incrementStat(plr, "storms", 1)
@@ -3941,9 +4078,9 @@ function HeistRoundService.heartbeat(dt: number)
 		if phase == "INFILTRATE" then
 			setBannerKey("banner_infiltrate", nil)
 		elseif phase == "ESCAPE" then
-			if relicCarrierId > 0 then
+			if relicCarrierId ~= 0 then
 				local carrier = Players:GetPlayerByUserId(relicCarrierId)
-				setBannerKey("banner_relic_grabbed", { name = if carrier then carrier.DisplayName else "Thief" })
+				setBannerKey("banner_relic_grabbed", { name = if carrier then carrier.DisplayName else "Thief" } :: Vars)
 			else
 				setBannerKey("banner_escape", nil)
 			end
@@ -3977,7 +4114,7 @@ function HeistRoundService.heartbeat(dt: number)
 	-- Giữ chắc trộm trong lồng + đếm ngược loại khỏi ván + giảm dần tiến độ giải cứu
 	if phase == "INFILTRATE" or phase == "ESCAPE" then
 		local rescuerNear = false
-		for _, plr in ipairs(Players:GetPlayers()) do
+		for _, plr in ipairs(joined) do
 			local uid = plr.UserId
 			if not playerCaptured[uid] and not playerEliminated[uid] and not playerSpectating[uid] and (playerRole[uid] or "THIEF") == "THIEF" then
 				local ch = plr.Character
@@ -3993,7 +4130,7 @@ function HeistRoundService.heartbeat(dt: number)
 		end
 
 		local eliminatedSomeone = false
-		for _, plr in ipairs(Players:GetPlayers()) do
+		for _, plr in ipairs(joined) do
 			local uid = plr.UserId
 			if playerCaptured[uid] then
 				local ch = plr.Character
@@ -4009,7 +4146,7 @@ function HeistRoundService.heartbeat(dt: number)
 					playerEliminated[uid] = true
 					playerSpectating[uid] = true
 					setMovementLocked(plr, false)
-					notifyAllKey("toast_eliminated", { name = plr.DisplayName })
+					notifyAllKey("toast_eliminated", { name = plr.DisplayName } :: Vars)
 					eliminatedSomeone = true
 				end
 			end
@@ -4026,7 +4163,7 @@ function HeistRoundService.heartbeat(dt: number)
 	if mapRef and (phase == "INFILTRATE" or phase == "ESCAPE") then
 		-- 1. Rào Laser 4 mặt quanh Tượng Vàng (INFILTRATE)
 		if phase == "INFILTRATE" then
-			for _, plr in ipairs(Players:GetPlayers()) do
+			for _, plr in ipairs(joined) do
 				local uid = plr.UserId
 				if not playerSpectating[uid] and not playerEliminated[uid] and (playerRole[uid] or "THIEF") == "THIEF" and not playerCaptured[uid] and (playerLaserCooldown[uid] or 0) <= 0 then
 					local ch = plr.Character
@@ -4043,7 +4180,7 @@ function HeistRoundService.heartbeat(dt: number)
 							hrp:ApplyImpulse((pushDir * knock + Vector3.new(0, 12, 0)) * hrp.AssemblyMass)
 							SecurityGuard.grantMovementGrace(uid, 1.2)
 							fireVfx("laser", hrp.Position, nil)
-							notifyAllKey("toast_laser_barrier", { name = plr.DisplayName })
+							notifyAllKey("toast_laser_barrier", { name = plr.DisplayName } :: Vars)
 						end
 					end
 				end
@@ -4054,7 +4191,7 @@ function HeistRoundService.heartbeat(dt: number)
 		local laser = mapRef:FindFirstChild("PatrolLaser")
 		if laser and laser:IsA("BasePart") then
 			laser.Position = Vector3.new(0, 6 + math.sin(clockTimeAccum * 1.4) * 4, -16 + math.cos(clockTimeAccum * 0.8) * 10)
-			for _, plr in ipairs(Players:GetPlayers()) do
+			for _, plr in ipairs(joined) do
 				local uid = plr.UserId
 				if not playerSpectating[uid] and not playerEliminated[uid] and (playerRole[uid] or "THIEF") == "THIEF" and not playerCaptured[uid] and (playerLaserCooldown[uid] or 0) <= 0 then
 					local ch = plr.Character
@@ -4072,7 +4209,7 @@ function HeistRoundService.heartbeat(dt: number)
 							hrp:ApplyImpulse(Vector3.new(0, 12, pushZ * knock) * hrp.AssemblyMass)
 							SecurityGuard.grantMovementGrace(uid, 1.2)
 							fireVfx("laser", hrp.Position, nil)
-							notifyAllKey("toast_laser_patrol", { name = plr.DisplayName })
+							notifyAllKey("toast_laser_patrol", { name = plr.DisplayName } :: Vars)
 						end
 					end
 				end
@@ -4080,13 +4217,12 @@ function HeistRoundService.heartbeat(dt: number)
 		end
 
 		-- 3. 3 loại AI Bảo Vệ + AI Thief Bot Fill (nối silent_boots & tiếng bước chân)
-		local soloGuard = #Players:GetPlayers() == 1 and (playerRole[Players:GetPlayers()[1].UserId] or "THIEF") == "GUARD"
 		GuardAIService.heartbeat(dt, phase, relicCarrierId, soloGuard)
 
 		noiseAccum += dt
 		if noiseAccum >= 0.45 then
 			noiseAccum = 0
-			for _, plr in ipairs(Players:GetPlayers()) do
+			for _, plr in ipairs(joined) do
 				local uid = plr.UserId
 				if not playerSpectating[uid] and not playerEliminated[uid] and (playerRole[uid] or "THIEF") == "THIEF" and not playerCaptured[uid] then
 					local ch = plr.Character
@@ -4109,7 +4245,7 @@ function HeistRoundService.heartbeat(dt: number)
 		end
 
 		-- 5. Tượng Vàng kéo trôi theo dây cáp khi có người mang, hoặc xoay nhẹ bồng bềnh trên bệ
-		if relicCarrierId > 0 then
+		if relicCarrierId ~= 0 then
 			local carrier = Players:GetPlayerByUserId(relicCarrierId)
 			local cChar = if carrier then carrier.Character else nil
 			local cHrp = if cChar then cChar:FindFirstChild("HumanoidRootPart") else nil
@@ -4129,7 +4265,7 @@ function HeistRoundService.heartbeat(dt: number)
 	end
 
 	-- Kiểm tra người giữ tượng chạm bãi đáp trực thăng
-	if phase == "ESCAPE" and relicCarrierId > 0 then
+	if phase == "ESCAPE" and relicCarrierId ~= 0 then
 		local carrier = Players:GetPlayerByUserId(relicCarrierId)
 		local cChar = if carrier then carrier.Character else nil
 		local cHrp = if cChar then cChar:FindFirstChild("HumanoidRootPart") else nil
@@ -4149,7 +4285,7 @@ function HeistRoundService.heartbeat(dt: number)
 			phase = "INTERMISSION"
 			phaseTimer = GameConfig.INTERMISSION_SEC
 			activeSummaryBase = nil
-			setBannerKey("banner_intermission", { sec = math.ceil(phaseTimer) })
+			setBannerKey("banner_intermission", { sec = math.ceil(phaseTimer) } :: Vars)
 			syncAll()
 		elseif phase == "INTERMISSION" then
 			startNewRound()
@@ -4158,14 +4294,14 @@ function HeistRoundService.heartbeat(dt: number)
 		end
 		return
 	elseif phase == "INTERMISSION" then
-		setBannerKey("banner_intermission", { sec = math.ceil(phaseTimer) })
+		setBannerKey("banner_intermission", { sec = math.ceil(phaseTimer) } :: Vars)
 	end
 
 	antiCheatAccum += dt
 	if antiCheatAccum >= 0.25 then
 		local stepDt = antiCheatAccum
 		antiCheatAccum = 0
-		for _, plr in ipairs(Players:GetPlayers()) do
+		for _, plr in ipairs(joined) do
 			local uid = plr.UserId
 			if not playerSpectating[uid] and not playerEliminated[uid] and not playerCaptured[uid] then
 				local ch = plr.Character
@@ -4192,6 +4328,16 @@ function HeistRoundService.heartbeat(dt: number)
 	syncAccum += dt
 	if syncAccum >= 1.0 then
 		syncAccum = 0
+		if (phase == "INFILTRATE" or phase == "ESCAPE") and stormCooldown <= 0 then
+			for _, player in ipairs(joined) do
+				local uid = player.UserId
+				if not playerSpectating[uid] and not playerCaptured[uid] and DataProfileService.consumeStormCredit(player) then
+					triggerGravityStorm(player)
+					task.spawn(DataProfileService.savePlayer, uid, false)
+					break
+				end
+			end
+		end
 		syncAll()
 	end
 end
@@ -4614,6 +4760,8 @@ return MapBuilder
     <Item class="ModuleScript" referent="RBX1200015"><Properties><string name="Name">MonetizationService</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Xử lý GamePass, DevProduct và biên lai mua hàng
 
+type Vars = { [string]: string | number }
+
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -4625,7 +4773,7 @@ local DataProfileService = require(script.Parent:WaitForChild("DataProfileServic
 
 export type Hooks = {
 	grantCoins: (player: Player, amount: number) -> (),
-	triggerStorm: () -> (),
+	receiptGranted: (plr: Player, amount: number) -> (),
 	notifyKey: (player: Player, key: string, vars: { [string]: string | number }?) -> (),
 	onPassUnlocked: ((player: Player, passKey: string) -> ())?,
 	onPassesPreloaded: ((player: Player, passKeys: { string }) -> ())?,
@@ -4638,7 +4786,7 @@ local hooksRef: Hooks? = nil
 function MonetizationService.init(hooks: Hooks)
 	hooksRef = hooks
 	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(plr: Player, passId: number, purchased: boolean)
-		if not purchased then
+		if not purchased or not DataProfileService.isReady(plr) then
 			return
 		end
 		local c = passCache[plr.UserId]
@@ -4650,7 +4798,7 @@ function MonetizationService.init(hooks: Hooks)
 			if spec.assetId == passId and passId > 0 then
 				c[passKey] = true
 				if hooksRef then
-					hooksRef.notifyKey(plr, "toast_mon_unlocked", { name = spec.nameEn })
+					hooksRef.notifyKey(plr, "toast_mon_unlocked", { name = spec.nameEn } :: Vars)
 					if hooksRef.onPassUnlocked then
 						hooksRef.onPassUnlocked(plr, passKey)
 					end
@@ -4660,7 +4808,7 @@ function MonetizationService.init(hooks: Hooks)
 	end)
 	MarketplaceService.ProcessReceipt = function(info: { PlayerId: number, ProductId: number, PurchaseId: string }): Enum.ProductPurchaseDecision
 		local plr = Players:GetPlayerByUserId(info.PlayerId)
-		if not plr or not hooksRef then
+		if not plr or not hooksRef or not DataProfileService.canPersist(plr) then
 			return Enum.ProductPurchaseDecision.NotProcessedYet
 		end
 		if DataProfileService.hasProcessedReceipt(plr, info.PurchaseId) then
@@ -4669,24 +4817,19 @@ function MonetizationService.init(hooks: Hooks)
 		local h = hooksRef :: Hooks
 		for prodKey, prod in pairs(MonetizationConfig.DEV_PRODUCTS) do
 			if prod.assetId == info.ProductId and prod.assetId > 0 then
+				local savedOk, alreadyDone
 				if prodKey == "trigger_storm" then
-					local savedOk, alreadyDone = DataProfileService.commitReceiptOnly(plr, info.PurchaseId)
-					if not savedOk then
-						return Enum.ProductPurchaseDecision.NotProcessedYet
-					end
-					if not alreadyDone then
-						h.triggerStorm()
-						h.notifyKey(plr, "toast_mon_purchased", { name = prod.nameEn })
-					end
-					return Enum.ProductPurchaseDecision.PurchaseGranted
+					savedOk, alreadyDone = DataProfileService.commitReceiptOnly(plr, info.PurchaseId)
+				else
+					savedOk, alreadyDone = DataProfileService.commitReceipt(plr, info.PurchaseId, prod.coins, 0)
 				end
-				local savedOk = DataProfileService.commitReceipt(plr, info.PurchaseId, function()
-					h.grantCoins(plr, prod.coins)
-				end)
 				if not savedOk then
 					return Enum.ProductPurchaseDecision.NotProcessedYet
 				end
-				h.notifyKey(plr, "toast_mon_purchased", { name = prod.nameEn })
+				if not alreadyDone and plr.Parent then
+					h.receiptGranted(plr, prod.coins)
+					h.notifyKey(plr, "toast_mon_purchased", { name = prod.nameEn } :: Vars)
+				end
 				return Enum.ProductPurchaseDecision.PurchaseGranted
 			end
 		end
@@ -4738,6 +4881,11 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 	if not hooksRef then
 		return
 	end
+	if key == "trigger_storm" or (not MonetizationConfig.canUseStudioFreeTest()
+		and (not MonetizationConfig.SALES_ENABLED or not MonetizationConfig.isLiveReady() or not DataProfileService.canPersist(plr))) then
+		hooksRef.notifyKey(plr, "toast_mon_not_configured", nil)
+		return
+	end
 	if kind == "gamepass" then
 		local spec = MonetizationConfig.GAMEPASSES[key]
 		if not spec then
@@ -4751,7 +4899,7 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 					passCache[plr.UserId] = c
 				end
 				c[key] = true
-				hooksRef.notifyKey(plr, "toast_mon_studio_pass", { name = spec.nameEn })
+				hooksRef.notifyKey(plr, "toast_mon_studio_pass", { name = spec.nameEn } :: Vars)
 				if hooksRef.onPassUnlocked then
 					hooksRef.onPassUnlocked(plr, key)
 				end
@@ -4768,12 +4916,8 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 		end
 		if prod.assetId <= 0 then
 			if MonetizationConfig.canUseStudioFreeTest() then
-				if key == "trigger_storm" then
-					hooksRef.triggerStorm()
-				else
-					hooksRef.grantCoins(plr, prod.coins)
-				end
-				hooksRef.notifyKey(plr, "toast_mon_studio_prod", { name = prod.nameEn })
+				hooksRef.grantCoins(plr, prod.coins)
+				hooksRef.notifyKey(plr, "toast_mon_studio_prod", { name = prod.nameEn } :: Vars)
 			else
 				hooksRef.notifyKey(plr, "toast_mon_not_configured", nil)
 			end
@@ -5738,6 +5882,8 @@ return GravityController
     <Item class="ModuleScript" referent="RBX1200022"><Properties><string name="Name">HudController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Giao diện người chơi, điều khiển Mobile/PC, Shop 4 tab và cài đặt song ngữ
 
+type Vars = { [string]: string | number }
+
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -5873,6 +6019,13 @@ end
 function HudController.init(remotes: ClientRemotes)
 	local plr = Players.LocalPlayer
 	local lang: Lang = Localization.detectLang(plr.LocaleId)
+	local function actionLabel(key: string): string
+		local label = Localization.t(lang, key)
+		if UserInputService.TouchEnabled then
+			return (string.gsub(label, " %[[QER]%]", ""))
+		end
+		return label
+	end
 	remotes.setLanguage:FireServer(lang)
 
 	local gui = Instance.new("ScreenGui")
@@ -6059,14 +6212,16 @@ function HudController.init(remotes: ClientRemotes)
 	dmax.MaxSize = Vector2.new(430, 60)
 	dmax.Parent = dock
 
-	local btnFlip = mkBtn(dock, "FlipBtn", Localization.t(lang, "btn_flip"), UDim2.new(0.46, 0, 0, 44), UDim2.new(0.025, 0, 0, 6), Color3.fromRGB(147, 51, 234))
-	local btnAct = mkBtn(dock, "ActBtn", Localization.t(lang, "btn_hack"), UDim2.new(0.46, 0, 0, 44), UDim2.new(0.515, 0, 0, 6), Color3.fromRGB(14, 165, 233))
+	local btnFlip = mkBtn(dock, "FlipBtn", actionLabel("btn_flip"), UDim2.new(0.46, 0, 0, 44), UDim2.new(0.025, 0, 0, 6), Color3.fromRGB(147, 51, 234))
+	local btnAct = mkBtn(dock, "ActBtn", actionLabel("btn_hack"), UDim2.new(0.46, 0, 0, 44), UDim2.new(0.515, 0, 0, 6), Color3.fromRGB(14, 165, 233))
+	local btnStorm = mkBtn(dock, "StormBtn", actionLabel("btn_storm_r"), UDim2.new(0.3, 0, 0, 44), UDim2.new(0.68, 0, 0, 6), Color3.fromRGB(126, 34, 206))
+	btnStorm.Visible = false
 
 	-- Thanh Spectate
 	local specBar = Instance.new("Frame")
 	specBar.AnchorPoint = Vector2.new(0.5, 1)
 	specBar.Position = UDim2.new(0.5, 0, 1, -74)
-	specBar.Size = UDim2.new(0.88, 0, 0, 40)
+	specBar.Size = UDim2.new(0.88, 0, 0, 50)
 	specBar.BackgroundColor3 = THEME.bgDark
 	specBar.BackgroundTransparency = 0.1
 	specBar.Visible = false
@@ -6075,9 +6230,9 @@ function HudController.init(remotes: ClientRemotes)
 	corner(specBar, 10)
 	stroke(specBar, Color3.fromRGB(250, 204, 21), 1.5)
 	local spMax = Instance.new("UISizeConstraint")
-	spMax.MaxSize = Vector2.new(430, 44)
+	spMax.MaxSize = Vector2.new(430, 50)
 	spMax.Parent = specBar
-	local btnSpecPrev = mkBtn(specBar, "SpecPrev", Localization.t(lang, "spec_prev"), UDim2.new(0.24, 0, 0, 30), UDim2.new(0.02, 0, 0, 5), THEME.surfaceAlt)
+	local btnSpecPrev = mkBtn(specBar, "SpecPrev", Localization.t(lang, "spec_prev"), UDim2.new(0.24, 0, 0, 40), UDim2.new(0.02, 0, 0, 5), THEME.surfaceAlt)
 	local lblSpec = Instance.new("TextLabel")
 	lblSpec.Size = UDim2.new(0.48, 0, 1, -4)
 	lblSpec.Position = UDim2.new(0.26, 0, 0, 2)
@@ -6088,7 +6243,7 @@ function HudController.init(remotes: ClientRemotes)
 	lblSpec.Text = ""
 	lblSpec.Parent = specBar
 	addTextLimit(lblSpec, 9, 13)
-	local btnSpecNext = mkBtn(specBar, "SpecNext", Localization.t(lang, "spec_next"), UDim2.new(0.24, 0, 0, 30), UDim2.new(0.74, 0, 0, 5), THEME.surfaceAlt)
+	local btnSpecNext = mkBtn(specBar, "SpecNext", Localization.t(lang, "spec_next"), UDim2.new(0.24, 0, 0, 40), UDim2.new(0.74, 0, 0, 5), THEME.surfaceAlt)
 
 	-- Panel Round Summary
 	local summaryPanel = Instance.new("Frame")
@@ -6171,7 +6326,7 @@ function HudController.init(remotes: ClientRemotes)
 	local tutBox = Instance.new("Frame")
 	tutBox.Name = "TutorialChecklist"
 	tutBox.Position = UDim2.new(0, 8, 0, 152)
-	tutBox.Size = UDim2.new(0, 198, 0, 98)
+	tutBox.Size = UDim2.new(0, 198, 0, 116)
 	tutBox.BackgroundColor3 = THEME.bgDark
 	tutBox.BackgroundTransparency = 0.16
 	tutBox.Visible = false
@@ -6192,14 +6347,14 @@ function HudController.init(remotes: ClientRemotes)
 	tutTitle.Parent = tutBox
 	addTextLimit(tutTitle, 8, 11)
 
-	local btnTutSkip = mkBtn(tutBox, "TutSkipBtn", Localization.t(lang, "tut_skip"), UDim2.new(0, 50, 0, 20), UDim2.new(1, -56, 0, 5), Color3.fromRGB(71, 85, 105))
+	local btnTutSkip = mkBtn(tutBox, "TutSkipBtn", Localization.t(lang, "tut_skip"), UDim2.new(0, 50, 0, 40), UDim2.new(1, -56, 0, 5), Color3.fromRGB(71, 85, 105))
 	btnTutSkip.MouseButton1Click:Connect(function()
 		remotes.tutorialAction:FireServer("skip")
 	end)
 
 	local tutBody = Instance.new("TextLabel")
 	tutBody.Size = UDim2.new(1, -16, 0, 66)
-	tutBody.Position = UDim2.new(0, 8, 0, 27)
+	tutBody.Position = UDim2.new(0, 8, 0, 46)
 	tutBody.BackgroundTransparency = 1
 	tutBody.TextColor3 = Color3.fromRGB(226, 232, 240)
 	tutBody.Font = Enum.Font.GothamMedium
@@ -6246,7 +6401,7 @@ function HudController.init(remotes: ClientRemotes)
 			if tHum then
 				cam.CameraSubject = tHum
 			end
-			lblSpec.Text = Localization.tf(lang, "spec_label", { name = tgt.name })
+			lblSpec.Text = Localization.tf(lang, "spec_label", { name = tgt.name } :: Vars)
 			specBar.Visible = true
 		else
 			specBar.Visible = false
@@ -6268,7 +6423,7 @@ function HudController.init(remotes: ClientRemotes)
 	end)
 
 	local function isFlipLocked(): boolean
-		local inSummary = lastState ~= nil and lastState.phase == "ROUND_SUMMARY"
+		local inSummary = lastState == nil or lastState.phase == "ROUND_SUMMARY" or lastState.phase == "INTERMISSION"
 		return currentCaptured or currentEliminated or currentSpectating or inSummary
 	end
 
@@ -6284,24 +6439,12 @@ function HudController.init(remotes: ClientRemotes)
 		if not inPlay or currentCaptured or currentEliminated or currentSpectating or currentContext == "NONE" then
 			return
 		end
-		if currentRole == "GUARD" then
-			if currentContext == "CAPTURE" then
-				remotes.heistAction:FireServer("capture")
-				EffectsAndAudioController.playTone(1.3, 0.25)
-			else
-				remotes.heistAction:FireServer("storm")
-				if currentStormCd <= 0 then
-					EffectsAndAudioController.playTone(1.3, 0.25)
-				end
-			end
-		else
-			remotes.heistAction:FireServer("interact")
-			EffectsAndAudioController.playTone(1.3, 0.25)
-		end
+		remotes.heistAction:FireServer(if currentRole == "GUARD" then "capture" else "interact")
+		EffectsAndAudioController.playTone(1.3, 0.25)
 	end
 
 	local function fireStormDirect()
-		if currentRole ~= "GUARD" or currentCaptured or currentEliminated or currentSpectating then
+		if currentRole ~= "GUARD" or currentStormCd > 0 or isFlipLocked() then
 			return
 		end
 		remotes.heistAction:FireServer("storm")
@@ -6309,6 +6452,7 @@ function HudController.init(remotes: ClientRemotes)
 
 	btnFlip.MouseButton1Click:Connect(fireFlip)
 	btnAct.MouseButton1Click:Connect(fireAction)
+	btnStorm.MouseButton1Click:Connect(fireStormDirect)
 	btnSwap.MouseButton1Click:Connect(function()
 		remotes.switchTeam:FireServer()
 	end)
@@ -6355,26 +6499,34 @@ function HudController.init(remotes: ClientRemotes)
 	shopHeader.Parent = shop
 	addTextLimit(shopHeader, 11, 16)
 
-	local closeShop = mkBtn(shop, "CloseShop", Localization.t(lang, "btn_close"), UDim2.new(0, 74, 0, 30), UDim2.new(1, -84, 0, 8), Color3.fromRGB(220, 38, 38))
+	local closeShop = mkBtn(shop, "CloseShop", Localization.t(lang, "btn_close"), UDim2.new(0, 74, 0, 40), UDim2.new(1, -84, 0, 8), Color3.fromRGB(220, 38, 38))
 	closeShop.MouseButton1Click:Connect(function()
 		shop.Visible = false
 	end)
 
 	local tabRow = Instance.new("Frame")
-	tabRow.Size = UDim2.new(1, -24, 0, 34)
-	tabRow.Position = UDim2.new(0, 12, 0, 44)
+	tabRow.Size = UDim2.new(1, -24, 0, 40)
+	tabRow.Position = UDim2.new(0, 12, 0, 50)
 	tabRow.BackgroundTransparency = 1
 	tabRow.Parent = shop
 	local btnTabUpg = mkBtn(tabRow, "TabUpg", Localization.t(lang, "tab_upgrades"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0, 0, 0, 0), Color3.fromRGB(147, 51, 234))
 	local btnTabSkins = mkBtn(tabRow, "TabSkins", Localization.t(lang, "tab_skins"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.253, 0, 0, 0), THEME.surface)
 	local btnTabPass = mkBtn(tabRow, "TabPass", Localization.t(lang, "tab_passes"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.506, 0, 0, 0), THEME.surface)
 	local btnTabGifts = mkBtn(tabRow, "TabGifts", Localization.t(lang, "tab_gifts"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.759, 0, 0, 0), THEME.surface)
+	local showPasses = MonetizationConfig.canUseStudioFreeTest() or (MonetizationConfig.SALES_ENABLED and MonetizationConfig.isLiveReady())
+	btnTabPass.Visible = showPasses
+	if not showPasses then
+		for index, btn in ipairs({ btnTabUpg, btnTabSkins, btnTabGifts }) do
+			btn.Size = UDim2.new(1 / 3, -4, 1, 0)
+			btn.Position = UDim2.new((index - 1) / 3, 2, 0, 0)
+		end
+	end
 
 	local function makeTabScroll(name: string): ScrollingFrame
 		local sc = Instance.new("ScrollingFrame")
 		sc.Name = name
-		sc.Size = UDim2.new(1, -24, 1, -96)
-		sc.Position = UDim2.new(0, 12, 0, 86)
+		sc.Size = UDim2.new(1, -24, 1, -106)
+		sc.Position = UDim2.new(0, 12, 0, 96)
 		sc.BackgroundTransparency = 1
 		sc.AutomaticCanvasSize = Enum.AutomaticSize.Y
 		sc.CanvasSize = UDim2.new(0, 0, 0, 0)
@@ -6454,6 +6606,9 @@ function HudController.init(remotes: ClientRemotes)
 		passButtons[passKey] = { btn = pb, nameEn = spec.nameEn, priceRobux = spec.priceRobux }
 	end
 	for prodKey, prodSpec in pairs(MonetizationConfig.DEV_PRODUCTS) do
+		if prodKey == "trigger_storm" then
+			continue
+		end
 		local db = mkBtn(scrollPasses, "Prod_" .. prodKey, prodSpec.nameEn .. " (" .. tostring(prodSpec.priceRobux) .. " R$)", UDim2.new(1, -8, 0, 40), UDim2.new(0, 0, 0, 0), Color3.fromRGB(14, 116, 144))
 		local prCopy = prodKey
 		db.MouseButton1Click:Connect(function()
@@ -6578,10 +6733,10 @@ function HudController.init(remotes: ClientRemotes)
 	helpText.TextWrapped = true
 	helpText.TextSize = 13
 	helpText.TextYAlignment = Enum.TextYAlignment.Top
-	helpText.Text = Localization.t(lang, "help_body")
+	helpText.Text = actionLabel("help_body")
 	helpText.Parent = helpModal
 
-	local btnCloseHelp = mkBtn(helpModal, "CloseHelp", Localization.t(lang, "btn_close"), UDim2.new(0, 110, 0, 38), UDim2.new(0.5, -55, 1, -46), THEME.surfaceAlt)
+	local btnCloseHelp = mkBtn(helpModal, "CloseHelp", Localization.t(lang, "btn_close"), UDim2.new(0, 110, 0, 40), UDim2.new(0.5, -55, 1, -46), THEME.surfaceAlt)
 	btnCloseHelp.MouseButton1Click:Connect(function()
 		helpModal.Visible = false
 	end)
@@ -6615,17 +6770,17 @@ function HudController.init(remotes: ClientRemotes)
 	setHeader.Parent = settingsModal
 	addTextLimit(setHeader, 11, 16)
 
-	local btnCloseSet = mkBtn(settingsModal, "CloseSettings", Localization.t(lang, "btn_close"), UDim2.new(0, 74, 0, 30), UDim2.new(1, -84, 0, 10), Color3.fromRGB(220, 38, 38))
+	local btnCloseSet = mkBtn(settingsModal, "CloseSettings", Localization.t(lang, "btn_close"), UDim2.new(0, 74, 0, 40), UDim2.new(1, -84, 0, 10), Color3.fromRGB(220, 38, 38))
 	btnCloseSet.MouseButton1Click:Connect(function()
 		settingsModal.Visible = false
 	end)
 
-	local btnSetLang = mkBtn(settingsModal, "SetLangBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 50), THEME.surfaceAlt)
-	local btnSetBgm = mkBtn(settingsModal, "SetBgmBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 94), THEME.surface)
-	local btnSetSfx = mkBtn(settingsModal, "SetSfxBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 138), THEME.surface)
-	local btnSetMotion = mkBtn(settingsModal, "SetMotionBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 182), THEME.surface)
-	local btnSetCam = mkBtn(settingsModal, "SetCamBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 226), THEME.surface)
-	local btnSetHelp = mkBtn(settingsModal, "SetHelpBtn", Localization.t(lang, "settings_help"), UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 270), Color3.fromRGB(147, 51, 234))
+	local btnSetLang = mkBtn(settingsModal, "SetLangBtn", "", UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 50), THEME.surfaceAlt)
+	local btnSetBgm = mkBtn(settingsModal, "SetBgmBtn", "", UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 94), THEME.surface)
+	local btnSetSfx = mkBtn(settingsModal, "SetSfxBtn", "", UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 138), THEME.surface)
+	local btnSetMotion = mkBtn(settingsModal, "SetMotionBtn", "", UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 182), THEME.surface)
+	local btnSetCam = mkBtn(settingsModal, "SetCamBtn", "", UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 226), THEME.surface)
+	local btnSetHelp = mkBtn(settingsModal, "SetHelpBtn", Localization.t(lang, "settings_help"), UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 270), Color3.fromRGB(147, 51, 234))
 
 	local function refreshSettingsTexts()
 		setHeader.Text = Localization.t(lang, "settings_title")
@@ -6656,7 +6811,7 @@ function HudController.init(remotes: ClientRemotes)
 		if st.playerData.dailyQuestClaimed then
 			btnQuest.Text = Localization.t(lang, "btn_quest_claimed")
 		else
-			local qDesc = Localization.tf(lang, st.playerData.dailyQuestLabelKey, { goal = st.playerData.dailyQuestGoal })
+			local qDesc = Localization.tf(lang, st.playerData.dailyQuestLabelKey, { goal = st.playerData.dailyQuestGoal } :: Vars)
 			btnQuest.Text = qDesc .. " (" .. tostring(st.playerData.dailyQuestProgress) .. "/" .. tostring(st.playerData.dailyQuestGoal) .. ")"
 		end
 
@@ -6712,7 +6867,7 @@ function HudController.init(remotes: ClientRemotes)
 
 		for d = 1, 7 do
 			local box = dayBoxes[d]
-			local dayTag = Localization.tf(lang, "day_short", { n = d })
+			local dayTag = Localization.tf(lang, "day_short", { n = d } :: Vars)
 			box.Text = dayTag .. "\n" .. tostring(GameConfig.DAILY_REWARDS[d] or 100)
 			if d <= st.playerData.dailyStreak then
 				box.BackgroundColor3 = Color3.fromRGB(21, 128, 61)
@@ -6736,7 +6891,7 @@ function HudController.init(remotes: ClientRemotes)
 			return
 		end
 		local tut = st.playerData.tutorial
-		if not tut.completed and st.phase ~= "ROUND_SUMMARY" and not isAnyModalOpen() then
+		if not tut.completed and not st.playerData.spectating and st.phase ~= "ROUND_SUMMARY" and not isAnyModalOpen() then
 			tutBox.Visible = true
 			tutTitle.Text = Localization.t(lang, "tut_title")
 			btnTutSkip.Text = Localization.t(lang, "tut_skip")
@@ -6744,9 +6899,9 @@ function HudController.init(remotes: ClientRemotes)
 			local c2 = if tut.didHack then "[✓] " else "[ ] "
 			local c3 = if tut.didFinishObjective then "[✓] " else "[ ] "
 			tutBody.Text = table.concat({
-				c1 .. Localization.t(lang, "tut_step_1"),
-				c2 .. Localization.t(lang, "tut_step_2"),
-				c3 .. Localization.t(lang, "tut_step_3"),
+				c1 .. actionLabel("tut_step_1"),
+				c2 .. actionLabel("tut_step_2"),
+				c3 .. actionLabel("tut_step_3"),
 			}, "\n")
 		else
 			tutBox.Visible = false
@@ -6759,11 +6914,11 @@ function HudController.init(remotes: ClientRemotes)
 			btnFlip.BackgroundColor3 = THEME.surfaceAlt
 			btnFlip.BackgroundTransparency = 0.45
 		elseif currentFlipCd > 0.05 then
-			btnFlip.Text = Localization.t(lang, "btn_flip") .. " (" .. tostring(math.ceil(currentFlipCd * 10) / 10) .. "s)"
+			btnFlip.Text = actionLabel("btn_flip") .. " (" .. tostring(math.ceil(currentFlipCd * 10) / 10) .. "s)"
 			btnFlip.BackgroundColor3 = Color3.fromRGB(147, 51, 234)
 			btnFlip.BackgroundTransparency = 0.35
 		else
-			btnFlip.Text = Localization.t(lang, "btn_flip")
+			btnFlip.Text = actionLabel("btn_flip")
 			btnFlip.BackgroundColor3 = Color3.fromRGB(147, 51, 234)
 			btnFlip.BackgroundTransparency = 0
 		end
@@ -6771,33 +6926,35 @@ function HudController.init(remotes: ClientRemotes)
 
 	local function renderActionButton(st: StatePayload)
 		local act = st.playerData.contextAction
+		local guard = currentRole == "GUARD" and act ~= "NONE"
+		btnStorm.Visible = guard
+		btnStorm.Text = actionLabel("btn_storm_r") .. (if currentStormCd > 0 then " " .. tostring(math.ceil(currentStormCd)) .. "s" else "")
+		btnStorm.BackgroundTransparency = if currentStormCd > 0 then 0.45 else 0
+		btnFlip.Size = UDim2.new(if guard then 0.30 else 0.46, 0, 0, 44)
+		btnAct.Size = btnFlip.Size
+		btnAct.Position = UDim2.new(if guard then 0.35 else 0.515, 0, 0, 6)
 		if act == "NONE" then
 			btnAct.Text = Localization.t(lang, "btn_locked")
 			btnAct.BackgroundColor3 = THEME.surfaceAlt
 			btnAct.BackgroundTransparency = 0.45
 		elseif act == "CAPTURE" then
-			btnAct.Text = Localization.t(lang, "btn_capture")
+			btnAct.Text = actionLabel("btn_capture")
 			btnAct.BackgroundColor3 = Color3.fromRGB(220, 38, 38)
 			btnAct.BackgroundTransparency = 0
-		elseif act == "STORM" then
-			if currentStormCd > 0 then
-				btnAct.Text = Localization.t(lang, "btn_storm_r") .. " (" .. tostring(math.ceil(currentStormCd)) .. "s)"
-				btnAct.BackgroundTransparency = 0.35
-			else
-				btnAct.Text = Localization.t(lang, "btn_storm_r")
-				btnAct.BackgroundTransparency = 0
-			end
-			btnAct.BackgroundColor3 = Color3.fromRGB(168, 85, 247)
+		elseif act == "DECOY" or act == "INTERACT" then
+			btnAct.Text = actionLabel(if act == "DECOY" then "btn_decoy" else "btn_interact")
+			btnAct.BackgroundTransparency = 0
+			btnAct.BackgroundColor3 = THEME.surfaceAlt
 		elseif act == "RESCUE" then
-			btnAct.Text = Localization.t(lang, "btn_rescue")
+			btnAct.Text = actionLabel("btn_rescue")
 			btnAct.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
 			btnAct.BackgroundTransparency = 0
 		elseif act == "GRAB" then
-			btnAct.Text = Localization.t(lang, "btn_grab")
+			btnAct.Text = actionLabel("btn_grab")
 			btnAct.BackgroundColor3 = Color3.fromRGB(217, 119, 6)
 			btnAct.BackgroundTransparency = 0
 		else
-			btnAct.Text = Localization.t(lang, "btn_hack")
+			btnAct.Text = actionLabel("btn_hack")
 			btnAct.BackgroundColor3 = Color3.fromRGB(14, 165, 233)
 			btnAct.BackgroundTransparency = 0
 		end
@@ -6807,9 +6964,9 @@ function HudController.init(remotes: ClientRemotes)
 		local roleTxt = if st.playerData.role == "GUARD" then Localization.t(lang, "role_guard") else Localization.t(lang, "role_thief")
 		local gravTxt = if st.playerData.gravityDir == "UP" then Localization.t(lang, "grav_up") else Localization.t(lang, "grav_down")
 		lblStatus.Text = roleTxt .. " · " .. tostring(st.hackedCount) .. "/" .. tostring(st.hackedNeeded) .. " · " .. tostring(st.phaseTimer) .. "s"
-		lblCoins.Text = tostring(st.playerData.coins) .. " " .. Localization.t(lang, "currency_unit") .. " | " .. gravTxt
+		lblCoins.Text = tostring(st.playerData.coins) .. " " .. Localization.t(lang, "currency_unit") .. " | " .. gravTxt .. (if st.playerData.persistent then "" else " · " .. Localization.t(lang, "temporary_session"))
 		if st.gravityStormActive then
-			banner.Text = Localization.tf(lang, "banner_storm_active", { sec = st.stormTimer })
+			banner.Text = Localization.tf(lang, "banner_storm_active", { sec = st.stormTimer } :: Vars)
 			banner.BackgroundColor3 = Color3.fromRGB(126, 34, 206)
 		else
 			banner.Text = if lang == "vi" then st.bannerVi else st.bannerEn
@@ -6824,15 +6981,15 @@ function HudController.init(remotes: ClientRemotes)
 
 		if st.playerData.captured then
 			local maxSec = math.max(1, st.playerData.captureMax)
-			setStatusMeter(true, THEME.crimsonDark, st.playerData.captureTimer / maxSec, Localization.tf(lang, "hud_captured_meter", { sec = st.playerData.captureTimer }))
+			setStatusMeter(true, THEME.crimsonDark, st.playerData.captureTimer / maxSec, Localization.tf(lang, "hud_captured_meter", { sec = st.playerData.captureTimer } :: Vars))
 		elseif st.playerData.rescueProgress > 0 then
-			setStatusMeter(true, THEME.emerald, st.playerData.rescueProgress / 100, Localization.tf(lang, "hud_rescue_meter", { pct = st.playerData.rescueProgress }))
+			setStatusMeter(true, THEME.emerald, st.playerData.rescueProgress / 100, Localization.tf(lang, "hud_rescue_meter", { pct = st.playerData.rescueProgress } :: Vars))
 		elseif st.playerData.immuneTimer > 0 then
-			setStatusMeter(true, THEME.teal, st.playerData.immuneTimer / GameConfig.RESCUE_IMMUNE_SEC, Localization.tf(lang, "hud_immune_tag", { sec = st.playerData.immuneTimer }))
+			setStatusMeter(true, THEME.teal, st.playerData.immuneTimer / GameConfig.RESCUE_IMMUNE_SEC, Localization.tf(lang, "hud_immune_tag", { sec = st.playerData.immuneTimer } :: Vars))
 		elseif st.playerData.carryingRelic then
 			setStatusMeter(true, THEME.amber, 1, Localization.t(lang, "hud_carrying_relic"))
 		elseif st.phase == "INTERMISSION" then
-			setStatusMeter(true, THEME.surfaceAlt, st.playerData.guardChancePct / 100, Localization.tf(lang, "hud_guard_chance", { pct = st.playerData.guardChancePct }))
+			setStatusMeter(true, THEME.surfaceAlt, st.playerData.guardChancePct / 100, Localization.tf(lang, "hud_guard_chance", { pct = st.playerData.guardChancePct } :: Vars))
 		else
 			setStatusMeter(false, nil, nil, nil)
 		end
@@ -6841,13 +6998,13 @@ function HudController.init(remotes: ClientRemotes)
 			local rs = st.roundSummary
 			summaryPanel.Visible = true
 			sumTitle.Text = Localization.t(lang, if rs.winnerRole == "GUARD" then "summary_title_guard" else "summary_title_thief")
-			local statText = Localization.tf(lang, rs.mvpStatKey, { val = rs.mvpValue })
+			local statText = Localization.tf(lang, rs.mvpStatKey, { val = rs.mvpValue } :: Vars)
 			sumBody.Text = table.concat({
 				Localization.t(lang, rs.reasonKey),
-				Localization.tf(lang, "summary_duration", { sec = rs.durationSec }),
-				Localization.tf(lang, "summary_mvp", { name = rs.mvpName, stat = statText }),
-				Localization.tf(lang, "summary_reward", { coins = rs.myReward }),
-				Localization.tf(lang, "summary_next_round", { sec = st.phaseTimer }),
+				Localization.tf(lang, "summary_duration", { sec = rs.durationSec } :: Vars),
+				Localization.tf(lang, "summary_mvp", { name = rs.mvpName, stat = statText } :: Vars),
+				Localization.tf(lang, "summary_reward", { coins = rs.myReward } :: Vars),
+				Localization.tf(lang, "summary_next_round", { sec = st.phaseTimer } :: Vars),
 			}, "\n")
 		else
 			summaryPanel.Visible = false
@@ -6965,7 +7122,7 @@ function HudController.init(remotes: ClientRemotes)
 		btnSettings.Text = Localization.t(lang, "btn_settings")
 		btnSpecPrev.Text = Localization.t(lang, "spec_prev")
 		btnSpecNext.Text = Localization.t(lang, "spec_next")
-		helpText.Text = Localization.t(lang, "help_body")
+		helpText.Text = actionLabel("help_body")
 		btnCloseHelp.Text = Localization.t(lang, "btn_close")
 		refreshSettingsTexts()
 		if lastState then
@@ -7015,7 +7172,7 @@ function HudController.init(remotes: ClientRemotes)
 			if stormSmoothAccum >= 0.25 then
 				currentStormCd = math.max(0, currentStormCd - stormSmoothAccum)
 				stormSmoothAccum = 0
-				if lastState and currentRole == "GUARD" and currentContext == "STORM" then
+				if lastState and currentRole == "GUARD" then
 					renderActionButton(lastState)
 				end
 			end
@@ -7152,6 +7309,8 @@ function WaypointController.update(st: StatePayload, lang: Lang)
 		local lbl = terminalLabels[tm.index]
 		if not activePlay then
 			setBeaconState(lbl, false, nil, nil)
+		elseif st.phase == "ESCAPE" then
+			setBeaconState(lbl, not isGuard and not tm.hacked, Localization.t(lang, "wp_decoy"), Color3.fromRGB(251, 191, 36))
 		elseif tm.hacked then
 			setBeaconState(lbl, not isGuard, "✓ " .. Localization.t(lang, "wp_hacked"), Color3.fromRGB(74, 222, 128))
 		elseif isGuard then

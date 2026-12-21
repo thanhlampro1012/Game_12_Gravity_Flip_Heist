@@ -55,8 +55,15 @@ local function mkPart(
 	material: Enum.Material,
 	canCollide: boolean,
 	transparency: number,
-	attributes: { [string]: string | number | boolean }?
+	attributes: { Role: string, TerminalIndex: number? }?
 ): PartSpec
+	local values: { [string]: string | number | boolean } = {}
+	if attributes then
+		values.Role = attributes.Role
+		if attributes.TerminalIndex then
+			values.TerminalIndex = attributes.TerminalIndex
+		end
+	end
 	return {
 		name = name,
 		className = "Part",
@@ -66,7 +73,7 @@ local function mkPart(
 		material = material,
 		canCollide = canCollide,
 		transparency = transparency,
-		attributes = attributes,
+		attributes = if attributes then values else nil,
 	}
 end
 

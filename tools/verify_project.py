@@ -156,7 +156,7 @@ def main() -> None:
 
     svc = (ROOT / "src/server/HeistRoundService.luau").read_text(encoding="utf-8")
     grav = (ROOT / "src/client/GravityController.luau").read_text(encoding="utf-8")
-    for inv in ("VectorForce", "GravityFlipForce", "captureThief", "laser_vest", "GuardAIService", "LeaderboardService", "BadgeAchievementService", "AnalyticsBridge", "hasLineOfSight", "queuedStorm", "flushScoresAsync"):
+    for inv in ("VectorForce", "GravityFlipForce", "captureThief", "laser_vest", "GuardAIService", "LeaderboardService", "BadgeAchievementService", "AnalyticsBridge", "hasLineOfSight", "consumeStormCredit", "flushScoresAsync"):
         assert inv in svc, f"Missing gameplay invariant: {inv}"
     assert "BindToRenderStep" in grav, "GravityController must use BindToRenderStep"
     print("[PASS] 8/10 Gameplay invariants (VectorForce, AI, LOS, StormQueue, BindToRenderStep, BXH, Badges, Analytics)")
