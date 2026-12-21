@@ -1,6 +1,5 @@
 --!strict
--- src/server/ToolFactory.luau
--- Dựng Súng Đảo Trọng Lực 3D gắn tay nhân vật & bảng màu Skin sẵn cho hệ thống cosmetics
+-- Tạo model súng đảo trọng lực, bảng màu skin và hiệu ứng VIP
 
 local ToolFactory = {}
 
@@ -99,11 +98,23 @@ function ToolFactory.equipGravityGun(plr: Player, skinId: string)
 	local body = mkGunPart("GunBody", Vector3.new(0.42, 0.52, 1.55), pal.bodyColor, Enum.Material.Metal, model)
 	local core = mkGunPart("GunCore", Vector3.new(0.48, 0.24, 0.9), pal.coreColor, Enum.Material.Neon, model)
 	local tip = mkGunPart("GunTip", Vector3.new(0.32, 0.32, 0.35), pal.waveColor, Enum.Material.Neon, model)
+	local grip = mkGunPart("GunGrip", Vector3.new(0.26, 0.52, 0.32), pal.bodyColor, Enum.Material.SmoothPlastic, model)
+	local ring = mkGunPart("GunRing", Vector3.new(0.56, 0.56, 0.14), pal.waveColor, Enum.Material.Neon, model)
+
+	local tipLight = Instance.new("PointLight")
+	tipLight.Name = "TipLight"
+	tipLight.Color = pal.waveColor
+	tipLight.Range = 8
+	tipLight.Brightness = 1.1
+	tipLight.Shadows = false
+	tipLight.Parent = tip
 
 	local baseOffset = if hand.Name == "HumanoidRootPart" then CFrame.new(1.3, 0.1, -0.9) else CFrame.new(0, -0.2, -0.65)
 	weldTo(hand, body, baseOffset)
 	weldTo(body, core, CFrame.new(0, 0.14, -0.1))
 	weldTo(body, tip, CFrame.new(0, 0.02, -0.88))
+	weldTo(body, grip, CFrame.new(0, -0.36, 0.42) * CFrame.Angles(math.rad(-18), 0, 0))
+	weldTo(body, ring, CFrame.new(0, 0.02, -0.58))
 
 	model.PrimaryPart = body
 	model.Parent = char

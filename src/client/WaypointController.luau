@@ -1,6 +1,5 @@
 --!strict
--- src/client/WaypointController.luau
--- Hệ thống 3D Waypoints & Billboard tiến độ Hack/Giải cứu/Tượng Vàng/Bãi Trực Thăng tự dọn khi đổi map
+-- Hiển thị điểm đánh dấu 3D cho trạm hack, tượng vàng, lồng giam và bãi đáp
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -36,7 +35,7 @@ local function makeBeacon(part: BasePart, name: string, offsetY: number, width: 
 
 	local lbl = Instance.new("TextLabel")
 	lbl.Size = UDim2.new(1, 0, 1, 0)
-	lbl.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	lbl.BackgroundColor3 = Color3.fromRGB(18, 17, 26)
 	lbl.BackgroundTransparency = 0.25
 	lbl.TextColor3 = col
 	lbl.Font = Enum.Font.GothamBold

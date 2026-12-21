@@ -1,6 +1,5 @@
 --!strict
--- src/server/AnalyticsBridge.luau
--- Cầu nối AnalyticsService bọc pcall an toàn trong Studio/offline (Onboarding Funnel, Economy & Custom Events)
+-- Gửi sự kiện AnalyticsService an toàn khi chạy offline hoặc trong Studio
 
 local AnalyticsService = game:GetService("AnalyticsService")
 

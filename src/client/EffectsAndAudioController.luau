@@ -1,6 +1,5 @@
 --!strict
--- src/client/EffectsAndAudioController.luau
--- BGM động theo pha, bộ SFX phân lớp SoundGroup, VFX sóng trọng lực Neon (pooled) & hiệu ứng Bão Trọng Lực
+-- Âm nhạc nền, SFX, vòng sóng trọng lực và hiệu ứng Bão Trọng Lực
 
 local Lighting = game:GetService("Lighting")
 local SoundService = game:GetService("SoundService")
@@ -169,7 +168,8 @@ function EffectsAndAudioController.spawnFlipWave(pos: Vector3, isCeiling: boolea
 	wave.Size = Vector3.new(0.28, 2.2, 2.2)
 	wave.CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.pi / 2)
 	wave.Material = Enum.Material.Neon
-	wave.Color = waveColor or (if isCeiling then Color3.fromRGB(168, 85, 247) else Color3.fromRGB(56, 189, 248))
+	local col = waveColor or (if isCeiling then Color3.fromRGB(168, 85, 247) else Color3.fromRGB(56, 189, 248))
+	wave.Color = col
 	wave.Anchored = true
 	wave.CanCollide = false
 	wave.CastShadow = false
@@ -187,6 +187,34 @@ function EffectsAndAudioController.spawnFlipWave(pos: Vector3, isCeiling: boolea
 			wave:Destroy()
 		end
 	end)
+
+	-- Lớp vòng lõi mỏng giãn nhanh tạo chiều sâu cho xung trọng lực
+	if activeWaveCount < MAX_ACTIVE_WAVES then
+		activeWaveCount += 1
+		local inner = Instance.new("Part")
+		inner.Name = "GravityWaveCore"
+		inner.Shape = Enum.PartType.Cylinder
+		inner.Size = Vector3.new(0.16, 1.4, 1.4)
+		inner.CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.pi / 2)
+		inner.Material = Enum.Material.Neon
+		inner.Color = col:Lerp(Color3.fromRGB(255, 255, 255), 0.45)
+		inner.Anchored = true
+		inner.CanCollide = false
+		inner.CastShadow = false
+		inner.Transparency = 0.35
+		inner.Parent = Workspace
+
+		TweenService:Create(inner, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Size = Vector3.new(0.06, 9.5, 9.5),
+			Transparency = 1,
+		}):Play()
+		task.delay(0.28, function()
+			activeWaveCount = math.max(0, activeWaveCount - 1)
+			if inner.Parent ~= nil then
+				inner:Destroy()
+			end
+		end)
+	end
 end
 
 function EffectsAndAudioController.setStormAtmosphere(active: boolean)

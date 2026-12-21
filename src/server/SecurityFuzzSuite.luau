@@ -1,6 +1,5 @@
 --!strict
--- src/server/SecurityFuzzSuite.luau
--- Bộ tự kiểm thử Anti-Exploit 10 ca (chỉ chạy trong Roblox Studio)
+-- Tự kiểm tra 10 tình huống bảo mật khi khởi động trong Studio
 
 local SecurityGuard = require(script.Parent:WaitForChild("SecurityGuard"))
 
@@ -53,21 +52,15 @@ function SecurityFuzzSuite.runSelfTest(): (boolean, string)
 	local c10 = okM2In and (not okM2Out) and safeM2Out ~= nil and math.abs(safeM2Out.X) <= 44
 	SecurityGuard.cleanupPlayer(testUid)
 
-	local passed = c1 and c2 and c3 and c4 and c5 and c6 and c7 and c8 and c9 and c10
-	local summary = string.format(
-		"FuzzSelfTest=%s (c1=%s c2=%s c3=%s c4=%s c5=%s c6=%s c7=%s c8=%s c9=%s c10=%s)",
-		if passed then "PASS" else "FAIL",
-		tostring(c1),
-		tostring(c2),
-		tostring(c3),
-		tostring(c4),
-		tostring(c5),
-		tostring(c6),
-		tostring(c7),
-		tostring(c8),
-		tostring(c9),
-		tostring(c10)
-	)
+	local cases = { c1, c2, c3, c4, c5, c6, c7, c8, c9, c10 }
+	local passCount = 0
+	for _, okCase in ipairs(cases) do
+		if okCase then
+			passCount += 1
+		end
+	end
+	local passed = passCount == #cases
+	local summary = string.format("Security self-test: %s (%d/%d)", if passed then "PASS" else "FAIL", passCount, #cases)
 	return passed, summary
 end
 

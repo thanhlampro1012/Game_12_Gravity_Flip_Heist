@@ -1,6 +1,5 @@
 --!strict
--- STUDIO_COMMAND_BAR_BUILD_MAP.luau
--- Dán vào Command Bar trong Roblox Studio để dựng lại Map Bảo Tàng (khớp 100% src/shared/MapDefinitions.luau)
+-- Dựng lại bản đồ Bảo Tàng trực tiếp từ Command Bar trong Roblox Studio
 
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")

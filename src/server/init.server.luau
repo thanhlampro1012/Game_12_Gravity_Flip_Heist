@@ -1,6 +1,5 @@
 --!strict
--- src/server/init.server.luau
--- Khởi chạy Server cho Game 12: Gravity Flip Heist
+-- Khởi tạo dịch vụ và xử lý RemoteEvent phía server
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

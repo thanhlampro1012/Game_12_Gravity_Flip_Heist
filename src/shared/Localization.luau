@@ -1,6 +1,5 @@
 --!strict
--- src/shared/Localization.luau
--- Song ngữ tự động EN/VI cho Game 12: Gravity Flip Heist (hỗ trợ Localization.t và Localization.tf)
+-- Từ điển song ngữ Anh / Việt
 
 local Localization = {}
 export type Lang = "en" | "vi"
@@ -85,9 +84,9 @@ local STRINGS: { [string]: { en: string, vi: string } } = {
 	toast_storm_end = { en = "Gravity Storm ended!", vi = "Bão Trọng Lực đã kết thúc!" },
 	toast_mon_unlocked = { en = "Unlocked {name}!", vi = "Đã mở khóa {name}!" },
 	toast_mon_purchased = { en = "Purchase complete: {name}", vi = "Mua thành công: {name}" },
-	toast_mon_studio_pass = { en = "[STUDIO TEST] Unlocked {name}", vi = "[TEST STUDIO] Đã mở {name}" },
-	toast_mon_studio_prod = { en = "[STUDIO TEST] Activated {name}", vi = "[TEST STUDIO] Đã kích hoạt {name}" },
-	toast_mon_not_configured = { en = "Product not configured (LIVE guard).", vi = "Sản phẩm chưa cấu hình ID (chốt LIVE)." },
+	toast_mon_studio_pass = { en = "Unlocked {name} (Studio)", vi = "Đã mở {name} (Studio)" },
+	toast_mon_studio_prod = { en = "Activated {name} (Studio)", vi = "Đã kích hoạt {name} (Studio)" },
+	toast_mon_not_configured = { en = "This item is not available yet.", vi = "Vật phẩm này hiện chưa mở bán." },
 	toast_ai_bot_captured = { en = "{name} captured AI Bot {bot}!", vi = "{name} đã bắt Bot {bot}!" },
 	toast_ai_spotted = { en = "Guard AI spotted {name}!", vi = "Robot Bảo Vệ đã phát hiện {name}!" },
 	vote_title = { en = "VOTE NEXT MAP", vi = "BỎ PHIẾU BẢN ĐỒ" },
@@ -108,7 +107,7 @@ local STRINGS: { [string]: { en: string, vi: string } } = {
 	toast_tutorial_done = { en = "Guide complete! +{amount} Coins!", vi = "Hoàn thành hướng dẫn! +{amount} Xu!" },
 	lb_top_thieves = { en = "TOP 10 THIEVES", vi = "TOP 10 SIÊU TRỘM" },
 	lb_top_guards = { en = "TOP 10 GUARDS", vi = "TOP 10 BẢO VỆ" },
-	btn_settings = { en = "SET", vi = "CÀI" },
+	btn_settings = { en = "MENU", vi = "CÀI ĐẶT" },
 	settings_title = { en = "SETTINGS", vi = "CÀI ĐẶT" },
 	settings_lang = { en = "Language", vi = "Ngôn ngữ" },
 	settings_bgm = { en = "BGM Volume", vi = "Âm lượng Nhạc" },
@@ -152,11 +151,11 @@ local STRINGS: { [string]: { en: string, vi: string } } = {
 	toast_guard_left = { en = "Guard left the match! AI Security Bots are taking over.", vi = "Bảo Vệ đã rời trận! Robot An Ninh đang tiếp quản." },
 	toast_ai_bot_relic = { en = "AI Bot {bot} stole the Golden Relic! Stop them!", vi = "Bot {bot} đã lấy Tượng Vàng! Chặn lại ngay!" },
 	hud_carrying_relic = { en = "CARRYING RELIC · REACH HELIPAD!", vi = "ĐANG MANG TƯỢNG · RA BÃI TRỰC THĂNG!" },
-	btn_swap_queued = { en = "SWAP*", vi = "ĐỔI*" },
+	btn_swap_queued = { en = "QUEUED", vi = "ĐÃ CHỜ" },
 	btn_locked = { en = "LOCKED", vi = "ĐÃ KHÓA" },
 	help_body = {
-		en = "1. Press Q (or FLIP) to invert gravity smoothly between Floor and Ceiling using VectorForce.\n2. THIEF: Hack 3/4 terminals (2 floor, 2 ceiling), steal the Golden Relic, rescue caged teammates (E), escape to the green Helipad.\n3. GUARD: Capture Thieves near you (E) or trigger Gravity Storm (R) to invert the whole museum!",
-		vi = "1. Bấm Q (hoặc nút ĐẢO) để đảo trọng lực mượt lên trần nhà bằng VectorForce.\n2. SIÊU TRỘM: Hack 3/4 trạm (2 sàn, 2 trần), lấy Tượng Vàng, giải cứu đồng đội (E) và thoát ra Bãi Trực Thăng xanh lá.\n3. BẢO VỆ: Bắt giữ Trộm ở gần (E) hoặc bật Bão Trọng Lực (R) làm cả bảo tàng đảo ngược 10 giây!",
+		en = "1. Press Q (or FLIP) to invert gravity smoothly between the floor and ceiling.\n2. THIEF: Hack 3 of 4 security terminals (2 floor, 2 ceiling), steal the Golden Relic, rescue caged teammates (E), and reach the green Helipad.\n3. GUARD: Catch nearby Thieves (E) or trigger Gravity Storm (R) to flip everyone for 10 seconds.",
+		vi = "1. Nhấn Q (hoặc nút ĐẢO) để đảo trọng lực mượt giữa sàn và trần nhà.\n2. SIÊU TRỘM: Hack 3/4 trạm an ninh (2 sàn, 2 trần), lấy Tượng Vàng, giải cứu đồng đội ở lồng đỏ (E) và thoát ra Bãi Trực Thăng.\n3. BẢO VỆ: Bắt Siêu Trộm ở gần (E) hoặc kích hoạt Bão Trọng Lực (R) lật ngược cả phòng trong 10 giây.",
 	},
 }
 

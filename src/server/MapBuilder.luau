@@ -1,6 +1,5 @@
 --!strict
--- src/server/MapBuilder.luau
--- Dựng bản đồ từ nguồn dữ liệu duy nhất src/shared/MapDefinitions.luau
+-- Dựng bản đồ từ cấu hình trong MapDefinitions
 
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -44,6 +43,42 @@ local function createPartFromSpec(parent: Instance, spec: PartSpec): BasePart
 	return inst
 end
 
+local function ensurePointLight(part: BasePart, name: string, color: Color3, range: number, brightness: number)
+	if part:FindFirstChild(name) then
+		return
+	end
+	local light = Instance.new("PointLight")
+	light.Name = name
+	light.Color = color
+	light.Range = range
+	light.Brightness = brightness
+	light.Shadows = false
+	light.Parent = part
+end
+
+local function decorateMapLighting(folder: Folder, spec: MapSpec)
+	local relic = folder:FindFirstChild("GoldenRelic")
+	if relic and relic:IsA("BasePart") then
+		local rCol = if spec.id == "orbital_station" then Color3.fromRGB(56, 189, 248) else Color3.fromRGB(250, 204, 21)
+		ensurePointLight(relic, "RelicLight", rCol, 22, 1.6)
+	end
+	for i, tmSpec in ipairs(spec.terminals) do
+		local tm = folder:FindFirstChild("Terminal_" .. tostring(i))
+		if tm and tm:IsA("BasePart") then
+			local tCol = if tmSpec.onCeiling then Color3.fromRGB(56, 189, 248) else Color3.fromRGB(168, 85, 247)
+			ensurePointLight(tm, "TermLight", tCol, 16, 1.1)
+		end
+	end
+	local heli = folder:FindFirstChild("Helipad")
+	if heli and heli:IsA("BasePart") then
+		ensurePointLight(heli, "HeliLight", Color3.fromRGB(34, 197, 94), 24, 1.3)
+	end
+	local cage = folder:FindFirstChild("CaptureCage")
+	if cage and cage:IsA("BasePart") then
+		ensurePointLight(cage, "CageLight", Color3.fromRGB(239, 68, 68), 18, 1.1)
+	end
+end
+
 function MapBuilder.buildMap(mapId: string): (Folder, MapSpec)
 	local spec = MapDefinitions.getMap(mapId)
 	local existing = Workspace:FindFirstChild(GameConfig.MAP_FOLDER_NAME)
@@ -59,6 +94,7 @@ function MapBuilder.buildMap(mapId: string): (Folder, MapSpec)
 	for _, partSpec in ipairs(spec.parts) do
 		createPartFromSpec(folder, partSpec)
 	end
+	decorateMapLighting(folder, spec)
 
 	Lighting.ClockTime = spec.lightingClockTime
 	Lighting.Brightness = spec.lightingBrightness
@@ -91,6 +127,7 @@ function MapBuilder.ensureMapBuilt(): Folder
 		Lighting.Brightness = defaultSpec.lightingBrightness
 		Lighting.Ambient = defaultSpec.ambient
 		Lighting.OutdoorAmbient = defaultSpec.outdoorAmbient
+		decorateMapLighting(existing, defaultSpec)
 		return existing
 	end
 	local folder, _spec = MapBuilder.buildMap(MapDefinitions.getDefaultMap().id)

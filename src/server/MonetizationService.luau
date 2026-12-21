@@ -1,6 +1,5 @@
 --!strict
--- src/server/MonetizationService.luau
--- GamePass/DevProduct F2P với chốt chặn LIVE assetId <= 0 và lưu bền ProcessReceipt qua DataProfileService
+-- Xử lý GamePass, DevProduct và biên lai mua hàng
 
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")

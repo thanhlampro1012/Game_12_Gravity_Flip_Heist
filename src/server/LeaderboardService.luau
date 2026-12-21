@@ -1,6 +1,5 @@
 --!strict
--- src/server/LeaderboardService.luau
--- 2 Bảng Xếp Hạng 3D (Top 10 Siêu Trộm & Top 10 Bảo Vệ) dùng OrderedDataStore có cache 75s và fallback Studio
+-- Bảng xếp hạng Top 10 Siêu Trộm và Bảo Vệ trên bản đồ
 
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
@@ -47,7 +46,7 @@ local function resolveName(userId: number): string
 		nameCache[userId] = fetched :: string
 		return fetched :: string
 	end
-	return "Agent_" .. tostring(userId)
+	return "Player_" .. tostring(userId)
 end
 
 local function buildBoardPart(parent: Folder, name: string, pos: Vector3, rotY: number, title: string, accent: Color3): SurfaceGui
@@ -59,7 +58,7 @@ local function buildBoardPart(parent: Folder, name: string, pos: Vector3, rotY: 
 	part.Name = name
 	part.Size = Vector3.new(14, 10, 0.8)
 	part.CFrame = CFrame.new(pos) * CFrame.Angles(0, rotY, 0)
-	part.Color = Color3.fromRGB(15, 23, 42)
+	part.Color = Color3.fromRGB(18, 17, 26)
 	part.Material = Enum.Material.SmoothPlastic
 	part.Anchored = true
 	part.CanCollide = true
@@ -74,7 +73,7 @@ local function buildBoardPart(parent: Folder, name: string, pos: Vector3, rotY: 
 
 	local bg = Instance.new("Frame")
 	bg.Size = UDim2.new(1, 0, 1, 0)
-	bg.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	bg.BackgroundColor3 = Color3.fromRGB(18, 17, 26)
 	bg.BorderSizePixel = 0
 	bg.Parent = gui
 
@@ -108,7 +107,7 @@ local function buildBoardPart(parent: Folder, name: string, pos: Vector3, rotY: 
 		local row = Instance.new("TextLabel")
 		row.Name = "Row_" .. tostring(rank)
 		row.Size = UDim2.new(1, 0, 0, 26)
-		row.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+		row.BackgroundColor3 = Color3.fromRGB(30, 28, 42)
 		row.BackgroundTransparency = if rank % 2 == 0 then 0.55 else 0.35
 		row.TextXAlignment = Enum.TextXAlignment.Left
 		row.Font = Enum.Font.GothamBold

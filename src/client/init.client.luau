@@ -1,6 +1,5 @@
 --!strict
--- src/client/init.client.luau
--- Khởi chạy Client cho Game 12: Gravity Flip Heist
+-- Khởi tạo các controller phía client
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")

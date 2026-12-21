@@ -1,6 +1,5 @@
 --!strict
--- src/server/GuardAIService.luau
--- 3 loại AI Bảo Vệ (LaserPatrolBot, SoundHunterBot, HelipadWardenBot) + AI Thief Bot Fill chống chết sảnh
+-- Điều khiển 3 robot bảo vệ và bot siêu trộm khi chơi solo
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -32,6 +31,7 @@ type GuardUnit = {
 	kind: GuardKind,
 	body: BasePart,
 	eye: BasePart,
+	eyeLight: PointLight,
 	cone: BasePart?,
 	statusLbl: TextLabel,
 	waypoints: { Vector3 },
@@ -39,6 +39,7 @@ type GuardUnit = {
 	state: GuardAIState,
 	pos: Vector3,
 	facing: Vector3,
+	walkPhase: number,
 	targetPos: Vector3?,
 	targetPlayerId: number,
 	alertTimer: number,
@@ -54,6 +55,7 @@ type AIThiefBot = {
 	targetTermIdx: number,
 	captured: boolean,
 	carryingRelic: boolean,
+	walkPhase: number,
 }
 
 local GuardAIService = {}
@@ -105,17 +107,36 @@ local function makeBotPart(parent: Instance, name: string, size: Vector3, pos: V
 	return p
 end
 
+local function ensureEyeLight(eye: BasePart, color: Color3): PointLight
+	local existing = eye:FindFirstChild("GuardEyeLight")
+	if existing and existing:IsA("PointLight") then
+		existing.Color = color
+		return existing
+	end
+	local pl = Instance.new("PointLight")
+	pl.Name = "GuardEyeLight"
+	pl.Color = color
+	pl.Range = 12
+	pl.Brightness = 1.2
+	pl.Shadows = false
+	pl.Parent = eye
+	return pl
+end
+
 local function setGuardVisualState(unit: GuardUnit)
 	if unit.state == "CHASE" then
 		unit.eye.Color = Color3.fromRGB(239, 68, 68)
+		unit.eyeLight.Color = unit.eye.Color
 		unit.statusLbl.Text = "!"
 		unit.statusLbl.TextColor3 = Color3.fromRGB(248, 113, 113)
 	elseif unit.state == "ALERT" then
 		unit.eye.Color = Color3.fromRGB(250, 204, 21)
+		unit.eyeLight.Color = unit.eye.Color
 		unit.statusLbl.Text = "?"
 		unit.statusLbl.TextColor3 = Color3.fromRGB(250, 204, 21)
 	else
 		unit.eye.Color = if unit.kind == "SOUND_HUNTER" then Color3.fromRGB(56, 189, 248) else Color3.fromRGB(249, 115, 22)
+		unit.eyeLight.Color = unit.eye.Color
 		unit.statusLbl.Text = "•"
 		unit.statusLbl.TextColor3 = Color3.fromRGB(148, 163, 184)
 	end
@@ -124,12 +145,25 @@ end
 local function syncGuardParts(unit: GuardUnit)
 	local flat = Vector3.new(unit.facing.X, 0, unit.facing.Z)
 	local dir = if flat.Magnitude > 0.05 then flat.Unit else Vector3.new(0, 0, 1)
-	local cf = CFrame.lookAt(unit.pos, unit.pos + dir)
+	local bob = math.sin(unit.walkPhase) * 0.16
+	local visPos = unit.pos + Vector3.new(0, bob, 0)
+	local cf = CFrame.lookAt(visPos, visPos + dir)
 	unit.body.CFrame = cf
 	unit.eye.CFrame = cf * CFrame.new(0, 1.6, -1.9)
 	if unit.cone then
-		unit.cone.CFrame = cf * CFrame.new(0, 0.2, -7.2)
+		unit.cone.CFrame = CFrame.lookAt(unit.pos, unit.pos + dir) * CFrame.new(0, 0.2, -7.2)
 	end
+end
+
+local function syncThiefBotVisual(b: AIThiefBot, moveDir: Vector3, dt: number)
+	b.walkPhase += dt * 11
+	local bob = math.abs(math.sin(b.walkPhase)) * 0.28
+	local flat = Vector3.new(moveDir.X, 0, moveDir.Z)
+	local dir = if flat.Magnitude > 0.05 then flat.Unit else Vector3.new(0, 0, -1)
+	local visPos = b.pos + Vector3.new(0, bob, 0)
+	local cf = CFrame.lookAt(visPos, visPos + dir)
+	b.body.CFrame = cf
+	b.head.CFrame = cf * CFrame.new(0, 2.3, 0)
 end
 
 local function clearGuards()
@@ -178,6 +212,7 @@ local function ensureGuardUnits(folder: Folder, spec: MapSpec)
 		kind = "LASER_PATROL",
 		body = body1,
 		eye = eye1,
+		eyeLight = ensureEyeLight(eye1, Color3.fromRGB(249, 115, 22)),
 		cone = cone1,
 		statusLbl = makeStatusBillboard(body1, "•", Color3.fromRGB(148, 163, 184)),
 		waypoints = wp1,
@@ -185,6 +220,7 @@ local function ensureGuardUnits(folder: Folder, spec: MapSpec)
 		state = "PATROL",
 		pos = wp1[1],
 		facing = Vector3.new(0, 0, 1),
+		walkPhase = 0,
 		targetPos = nil,
 		targetPlayerId = 0,
 		alertTimer = 0,
@@ -203,6 +239,7 @@ local function ensureGuardUnits(folder: Folder, spec: MapSpec)
 		kind = "SOUND_HUNTER",
 		body = body2,
 		eye = eye2,
+		eyeLight = ensureEyeLight(eye2, Color3.fromRGB(56, 189, 248)),
 		cone = nil,
 		statusLbl = makeStatusBillboard(body2, "•", Color3.fromRGB(56, 189, 248)),
 		waypoints = wp2,
@@ -210,6 +247,7 @@ local function ensureGuardUnits(folder: Folder, spec: MapSpec)
 		state = "PATROL",
 		pos = wp2[1],
 		facing = Vector3.new(1, 0, 0),
+		walkPhase = 1.6,
 		targetPos = nil,
 		targetPlayerId = 0,
 		alertTimer = 0,
@@ -228,6 +266,7 @@ local function ensureGuardUnits(folder: Folder, spec: MapSpec)
 		kind = "HELIPAD_WARDEN",
 		body = body3,
 		eye = eye3,
+		eyeLight = ensureEyeLight(eye3, Color3.fromRGB(249, 115, 22)),
 		cone = nil,
 		statusLbl = makeStatusBillboard(body3, "•", Color3.fromRGB(251, 146, 60)),
 		waypoints = wp3,
@@ -235,6 +274,7 @@ local function ensureGuardUnits(folder: Folder, spec: MapSpec)
 		state = "PATROL",
 		pos = wp3[1],
 		facing = Vector3.new(-1, 0, 0),
+		walkPhase = 3.1,
 		targetPos = nil,
 		targetPlayerId = 0,
 		alertTimer = 0,
@@ -247,7 +287,7 @@ end
 
 local function spawnThiefFillBots(folder: Folder, spec: MapSpec)
 	clearThiefBots()
-	local names = { "[BOT] Shadow-1", "[BOT] Shadow-2" }
+	local names = { "Vex [BOT]", "Kira [BOT]" }
 	for i = 1, 2 do
 		local spawnPos = spec.spawnPos + Vector3.new((i == 1 and -5 or 5), 2.5, -4)
 		local body = makeBotPart(folder, "AIThief_" .. tostring(i), Vector3.new(2.2, 3.4, 1.4), spawnPos, Color3.fromRGB(147, 51, 234), Enum.Material.SmoothPlastic, 0)
@@ -266,6 +306,7 @@ local function spawnThiefFillBots(folder: Folder, spec: MapSpec)
 			targetTermIdx = i,
 			captured = false,
 			carryingRelic = false,
+			walkPhase = i * 1.4,
 		})
 	end
 end
@@ -381,6 +422,7 @@ local function stepGuardMovement(unit: GuardUnit, goal: Vector3, speed: number, 
 		unit.facing = unit.facing:Lerp(moveDir, math.clamp(dt * 8, 0, 1))
 		local step = math.min(dist, speed * dt)
 		unit.pos = unit.pos + moveDir * step
+		unit.walkPhase += dt * (speed * 0.55)
 	end
 	syncGuardParts(unit)
 	return dist
@@ -533,8 +575,7 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 				if diffH.Magnitude > 0.5 then
 					local dirH = diffH.Unit
 					b.pos = b.pos + dirH * math.min(diffH.Magnitude, GameConfig.AI_THIEF_FILL_SPEED * 0.92 * dt)
-					b.body.Position = b.pos
-					b.head.Position = b.pos + Vector3.new(0, 2.3, 0)
+					syncThiefBotVisual(b, dirH, dt)
 				end
 				if relicInst and relicInst:IsA("BasePart") then
 					relicInst.CFrame = CFrame.new(b.pos + Vector3.new(0, 3.2, 0))
@@ -550,8 +591,7 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 				if diffR.Magnitude > 7.0 then
 					local dirR = diffR.Unit
 					b.pos = b.pos + dirR * math.min(diffR.Magnitude, GameConfig.AI_THIEF_FILL_SPEED * dt)
-					b.body.Position = b.pos
-					b.head.Position = b.pos + Vector3.new(0, 2.3, 0)
+					syncThiefBotVisual(b, dirR, dt)
 				elseif cb.onBotGrabRelic(b.id, b.name) then
 					b.carryingRelic = true
 					anyBotCarrying = true
@@ -564,8 +604,7 @@ function GuardAIService.heartbeat(dt: number, phase: string, relicCarrierId: num
 					if diff.Magnitude > 4.5 then
 						local dir = diff.Unit
 						b.pos = b.pos + dir * math.min(diff.Magnitude, GameConfig.AI_THIEF_FILL_SPEED * dt)
-						b.body.Position = b.pos
-						b.head.Position = b.pos + Vector3.new(0, 2.3, 0)
+						syncThiefBotVisual(b, dir, dt)
 					else
 						local isDone = cb.onBotHackTerminal(b.targetTermIdx, GameConfig.AI_THIEF_HACK_RATE * dt)
 						if isDone then

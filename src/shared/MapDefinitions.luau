@@ -1,6 +1,5 @@
 --!strict
--- src/shared/MapDefinitions.luau
--- Nguồn dữ liệu bản đồ duy nhất (Single Source of Truth) cho MapBuilder, build_roblox_artifacts.py và Command Bar
+-- Dữ liệu bản đồ dùng chung cho MapBuilder và build artifacts
 
 export type PartSpec = {
 	name: string,

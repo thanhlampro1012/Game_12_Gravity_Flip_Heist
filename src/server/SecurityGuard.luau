@@ -1,6 +1,5 @@
 --!strict
--- src/server/SecurityGuard.luau
--- Chống Exploit, Sliding-Window Rate Limiter, Validator chặt & Movement/Teleport Sanity Checker có Grace Window
+-- Kiểm tra dữ liệu đầu vào, rate limit và giới hạn di chuyển phía server
 
 local SecurityGuard = {}
 local lastAt: { [string]: number } = {}

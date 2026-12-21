@@ -1,6 +1,5 @@
 --!strict
--- src/shared/MonetizationConfig.luau
--- GamePass & DevProduct chuẩn F2P cho Game 12: Gravity Flip Heist
+-- Cấu hình GamePass và DevProduct
 
 local RunService = game:GetService("RunService")
 

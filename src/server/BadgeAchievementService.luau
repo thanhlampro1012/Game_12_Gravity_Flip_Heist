@@ -1,6 +1,5 @@
 --!strict
--- src/server/BadgeAchievementService.luau
--- Hệ thống 6 Thành tựu & BadgeService an toàn (badgeId <= 0 vẫn thưởng Xu & mở trong DataStore)
+-- Theo dõi thành tựu và cấp badge an toàn qua BadgeService
 
 local BadgeService = game:GetService("BadgeService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

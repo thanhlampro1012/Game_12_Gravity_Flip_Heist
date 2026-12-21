@@ -1,6 +1,5 @@
 --!strict
--- src/server/DataProfileService.luau
--- DataStore Production: Session Locking, Retry Backoff, Schema Migration v1->v2, Autosave 90s, BindToClose song song & lưu bền PurchaseId
+-- Lưu trữ hồ sơ người chơi với session lock, retry và kiểm tra biên lai giao dịch
 
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")

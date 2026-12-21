@@ -1,6 +1,5 @@
 --!strict
--- src/shared/RemoteNames.luau
--- Hợp đồng RemoteEvents cho Game 12: Gravity Flip Heist
+-- Danh sách tên RemoteEvent dùng chung giữa server và client
 
 local RemoteNames = {
 	FOLDER_NAME = "GravityHeistRemotes",

@@ -1,6 +1,5 @@
 --!strict
--- src/shared/GameTypes.luau
--- Kiểu dữ liệu nghiêm ngặt cho Game 12: Gravity Flip Heist
+-- Kiểu dữ liệu dùng chung cho client và server
 
 export type LangCode = "en" | "vi"
 export type TeamRole = "THIEF" | "GUARD"

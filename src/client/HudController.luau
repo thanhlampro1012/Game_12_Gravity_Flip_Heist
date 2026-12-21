@@ -1,10 +1,10 @@
 --!strict
--- src/client/HudController.luau
--- HUD Mobile-First (<=392px), CoreUISafeInsets, Top Bar gọn (vùng chạm >=44px), Settings Modal, Shop 4 Tab (Upgrades/Skins/VIP/Gifts), Daily 7 ngày & 100% song ngữ
+-- Giao diện người chơi, điều khiển Mobile/PC, Shop 4 tab và cài đặt song ngữ
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
@@ -59,19 +59,77 @@ local function addTextLimit(obj: GuiObject, minSz: number, maxSz: number)
 	tc.Parent = obj
 end
 
+local THEME = {
+	bgDark = Color3.fromRGB(18, 17, 26),
+	surface = Color3.fromRGB(30, 28, 42),
+	surfaceAlt = Color3.fromRGB(46, 43, 64),
+	gold = Color3.fromRGB(234, 179, 58),
+	goldSoft = Color3.fromRGB(253, 230, 138),
+	violet = Color3.fromRGB(124, 58, 237),
+	violetLight = Color3.fromRGB(196, 181, 253),
+	teal = Color3.fromRGB(13, 148, 136),
+	cyan = Color3.fromRGB(45, 212, 191),
+	crimson = Color3.fromRGB(217, 45, 65),
+	crimsonDark = Color3.fromRGB(159, 18, 57),
+	emerald = Color3.fromRGB(22, 163, 74),
+	amber = Color3.fromRGB(194, 107, 14),
+	textMain = Color3.fromRGB(244, 242, 250),
+	textSub = Color3.fromRGB(205, 200, 224),
+}
+
+local function addPanelGradient(frame: GuiObject, topCol: Color3, botCol: Color3)
+	local grad = Instance.new("UIGradient")
+	grad.Rotation = 90
+	grad.Color = ColorSequence.new(topCol, botCol)
+	grad.Parent = frame
+end
+
 local function mkBtn(parent: Instance, name: string, txt: string, size: UDim2, pos: UDim2, bg: Color3): TextButton
 	local b = Instance.new("TextButton")
 	b.Name = name
 	b.Size = size
 	b.Position = pos
 	b.BackgroundColor3 = bg
-	b.TextColor3 = Color3.fromRGB(248, 250, 252)
+	b.AutoButtonColor = false
+	b.TextColor3 = THEME.textMain
 	b.Font = Enum.Font.GothamBold
 	b.TextScaled = true
 	b.Text = txt
 	b.Parent = parent
 	corner(b, 8)
 	addTextLimit(b, 9, 14)
+
+	local bStroke = Instance.new("UIStroke")
+	bStroke.Color = Color3.fromRGB(255, 255, 255)
+	bStroke.Transparency = 0.86
+	bStroke.Thickness = 1
+	bStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	bStroke.Parent = b
+
+	local uScale = Instance.new("UIScale")
+	uScale.Scale = 1
+	uScale.Parent = b
+
+	local function tweenScale(target: number, dur: number)
+		if EffectsAndAudioController.isReduceMotion() then
+			uScale.Scale = 1
+			return
+		end
+		TweenService:Create(uScale, TweenInfo.new(dur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = target }):Play()
+	end
+	b.MouseEnter:Connect(function()
+		bStroke.Transparency = 0.55
+	end)
+	b.MouseLeave:Connect(function()
+		bStroke.Transparency = 0.86
+		tweenScale(1, 0.12)
+	end)
+	b.MouseButton1Down:Connect(function()
+		tweenScale(0.95, 0.08)
+	end)
+	b.MouseButton1Up:Connect(function()
+		tweenScale(1, 0.12)
+	end)
 	return b
 end
 
@@ -101,21 +159,22 @@ function HudController.init(remotes: ClientRemotes)
 	top.AnchorPoint = Vector2.new(0.5, 0)
 	top.Position = UDim2.new(0.5, 0, 0, 6)
 	top.Size = UDim2.new(0.96, 0, 0, 50)
-	top.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	top.BackgroundColor3 = THEME.bgDark
 	top.BackgroundTransparency = 0.08
 	top.ZIndex = 3
 	top.Parent = gui
 	corner(top, 12)
-	stroke(top, Color3.fromRGB(168, 85, 247), 1.5)
+	stroke(top, THEME.violet, 1.5)
+	addPanelGradient(top, THEME.surface, THEME.bgDark)
 	local tmax = Instance.new("UISizeConstraint")
 	tmax.MaxSize = Vector2.new(760, 52)
 	tmax.Parent = top
 
 	local lblStatus = Instance.new("TextLabel")
-	lblStatus.Size = UDim2.new(1, -172, 0, 22)
+	lblStatus.Size = UDim2.new(1, -184, 0, 22)
 	lblStatus.Position = UDim2.new(0, 10, 0, 4)
 	lblStatus.BackgroundTransparency = 1
-	lblStatus.TextColor3 = Color3.fromRGB(216, 180, 254)
+	lblStatus.TextColor3 = THEME.violetLight
 	lblStatus.Font = Enum.Font.GothamBold
 	lblStatus.TextScaled = true
 	lblStatus.TextXAlignment = Enum.TextXAlignment.Left
@@ -124,10 +183,10 @@ function HudController.init(remotes: ClientRemotes)
 	addTextLimit(lblStatus, 9, 14)
 
 	local lblCoins = Instance.new("TextLabel")
-	lblCoins.Size = UDim2.new(1, -172, 0, 18)
+	lblCoins.Size = UDim2.new(1, -184, 0, 18)
 	lblCoins.Position = UDim2.new(0, 10, 0, 26)
 	lblCoins.BackgroundTransparency = 1
-	lblCoins.TextColor3 = Color3.fromRGB(250, 204, 21)
+	lblCoins.TextColor3 = THEME.gold
 	lblCoins.Font = Enum.Font.GothamBold
 	lblCoins.TextScaled = true
 	lblCoins.TextXAlignment = Enum.TextXAlignment.Left
@@ -135,15 +194,15 @@ function HudController.init(remotes: ClientRemotes)
 	lblCoins.Parent = top
 	addTextLimit(lblCoins, 9, 12)
 
-	local btnSwap = mkBtn(top, "SwapBtn", Localization.t(lang, "btn_swap"), UDim2.new(0, 52, 0, 40), UDim2.new(1, -162, 0, 5), Color3.fromRGB(147, 51, 234))
-	local btnShop = mkBtn(top, "ShopBtn", Localization.t(lang, "btn_shop"), UDim2.new(0, 52, 0, 40), UDim2.new(1, -106, 0, 5), Color3.fromRGB(217, 119, 6))
-	local btnSettings = mkBtn(top, "SettingsBtn", Localization.t(lang, "btn_settings"), UDim2.new(0, 46, 0, 40), UDim2.new(1, -50, 0, 5), Color3.fromRGB(51, 65, 85))
+	local btnSwap = mkBtn(top, "SwapBtn", Localization.t(lang, "btn_swap"), UDim2.new(0, 52, 0, 40), UDim2.new(1, -172, 0, 5), THEME.violet)
+	local btnShop = mkBtn(top, "ShopBtn", Localization.t(lang, "btn_shop"), UDim2.new(0, 52, 0, 40), UDim2.new(1, -116, 0, 5), THEME.amber)
+	local btnSettings = mkBtn(top, "SettingsBtn", Localization.t(lang, "btn_settings"), UDim2.new(0, 56, 0, 40), UDim2.new(1, -60, 0, 5), THEME.surfaceAlt)
 
 	local banner = Instance.new("TextLabel")
 	banner.AnchorPoint = Vector2.new(0.5, 0)
 	banner.Position = UDim2.new(0.5, 0, 0, 62)
 	banner.Size = UDim2.new(0.94, 0, 0, 26)
-	banner.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+	banner.BackgroundColor3 = THEME.surface
 	banner.BackgroundTransparency = 0.2
 	banner.TextColor3 = Color3.fromRGB(226, 232, 240)
 	banner.Font = Enum.Font.GothamMedium
@@ -157,22 +216,55 @@ function HudController.init(remotes: ClientRemotes)
 	bmax.MaxSize = Vector2.new(620, 30)
 	bmax.Parent = banner
 
-	local statusMeter = Instance.new("TextLabel")
+	local statusMeter = Instance.new("Frame")
 	statusMeter.AnchorPoint = Vector2.new(0.5, 0)
 	statusMeter.Position = UDim2.new(0.5, 0, 0, 92)
 	statusMeter.Size = UDim2.new(0.78, 0, 0, 24)
-	statusMeter.BackgroundColor3 = Color3.fromRGB(185, 28, 28)
-	statusMeter.TextColor3 = Color3.fromRGB(254, 249, 195)
-	statusMeter.Font = Enum.Font.GothamBold
-	statusMeter.TextScaled = true
+	statusMeter.BackgroundColor3 = THEME.bgDark
+	statusMeter.BackgroundTransparency = 0.15
+	statusMeter.ClipsDescendants = true
 	statusMeter.Visible = false
 	statusMeter.ZIndex = 4
 	statusMeter.Parent = gui
 	corner(statusMeter, 8)
-	addTextLimit(statusMeter, 9, 12)
+	stroke(statusMeter, THEME.surfaceAlt, 1)
 	local smMax = Instance.new("UISizeConstraint")
 	smMax.MaxSize = Vector2.new(420, 26)
 	smMax.Parent = statusMeter
+
+	local statusMeterFill = Instance.new("Frame")
+	statusMeterFill.Size = UDim2.new(1, 0, 1, 0)
+	statusMeterFill.BackgroundColor3 = THEME.crimsonDark
+	statusMeterFill.BorderSizePixel = 0
+	statusMeterFill.ZIndex = 1
+	statusMeterFill.Parent = statusMeter
+	corner(statusMeterFill, 8)
+
+	local statusMeterLbl = Instance.new("TextLabel")
+	statusMeterLbl.Size = UDim2.new(1, -12, 1, 0)
+	statusMeterLbl.Position = UDim2.new(0, 6, 0, 0)
+	statusMeterLbl.BackgroundTransparency = 1
+	statusMeterLbl.TextColor3 = THEME.goldSoft
+	statusMeterLbl.Font = Enum.Font.GothamBold
+	statusMeterLbl.TextScaled = true
+	statusMeterLbl.ZIndex = 2
+	statusMeterLbl.Parent = statusMeter
+	addTextLimit(statusMeterLbl, 9, 12)
+
+	local function setStatusMeter(visible: boolean, color: Color3?, ratio: number?, text: string?)
+		statusMeter.Visible = visible
+		if not visible then
+			return
+		end
+		if color then
+			statusMeterFill.BackgroundColor3 = color
+		end
+		local clamped = math.clamp(ratio or 1, 0, 1)
+		statusMeterFill.Size = UDim2.new(clamped, 0, 1, 0)
+		if text then
+			statusMeterLbl.Text = text
+		end
+	end
 
 	local toast = Instance.new("TextLabel")
 	toast.AnchorPoint = Vector2.new(0.5, 0)
@@ -196,7 +288,16 @@ function HudController.init(remotes: ClientRemotes)
 		toastSeq += 1
 		local mySeq = toastSeq
 		toast.Text = msg
-		toast.Visible = true
+		if EffectsAndAudioController.isReduceMotion() then
+			toast.Position = UDim2.new(0.5, 0, 0, 120)
+			toast.Visible = true
+		else
+			toast.Position = UDim2.new(0.5, 0, 0, 112)
+			toast.Visible = true
+			TweenService:Create(toast, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Position = UDim2.new(0.5, 0, 0, 120),
+			}):Play()
+		end
 		task.delay(2.8, function()
 			if toastSeq == mySeq then
 				toast.Visible = false
@@ -209,12 +310,13 @@ function HudController.init(remotes: ClientRemotes)
 	dock.AnchorPoint = Vector2.new(0.5, 1)
 	dock.Position = UDim2.new(0.5, 0, 1, -10)
 	dock.Size = UDim2.new(0.68, 0, 0, 56)
-	dock.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	dock.BackgroundColor3 = THEME.bgDark
 	dock.BackgroundTransparency = 0.1
 	dock.ZIndex = 3
 	dock.Parent = gui
 	corner(dock, 14)
-	stroke(dock, Color3.fromRGB(56, 189, 248), 1.5)
+	stroke(dock, THEME.cyan, 1.5)
+	addPanelGradient(dock, THEME.surface, THEME.bgDark)
 	local dmax = Instance.new("UISizeConstraint")
 	dmax.MinSize = Vector2.new(230, 52)
 	dmax.MaxSize = Vector2.new(430, 60)
@@ -228,7 +330,7 @@ function HudController.init(remotes: ClientRemotes)
 	specBar.AnchorPoint = Vector2.new(0.5, 1)
 	specBar.Position = UDim2.new(0.5, 0, 1, -74)
 	specBar.Size = UDim2.new(0.88, 0, 0, 40)
-	specBar.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	specBar.BackgroundColor3 = THEME.bgDark
 	specBar.BackgroundTransparency = 0.1
 	specBar.Visible = false
 	specBar.ZIndex = 4
@@ -238,7 +340,7 @@ function HudController.init(remotes: ClientRemotes)
 	local spMax = Instance.new("UISizeConstraint")
 	spMax.MaxSize = Vector2.new(430, 44)
 	spMax.Parent = specBar
-	local btnSpecPrev = mkBtn(specBar, "SpecPrev", Localization.t(lang, "spec_prev"), UDim2.new(0.24, 0, 0, 30), UDim2.new(0.02, 0, 0, 5), Color3.fromRGB(51, 65, 85))
+	local btnSpecPrev = mkBtn(specBar, "SpecPrev", Localization.t(lang, "spec_prev"), UDim2.new(0.24, 0, 0, 30), UDim2.new(0.02, 0, 0, 5), THEME.surfaceAlt)
 	local lblSpec = Instance.new("TextLabel")
 	lblSpec.Size = UDim2.new(0.48, 0, 1, -4)
 	lblSpec.Position = UDim2.new(0.26, 0, 0, 2)
@@ -249,7 +351,7 @@ function HudController.init(remotes: ClientRemotes)
 	lblSpec.Text = ""
 	lblSpec.Parent = specBar
 	addTextLimit(lblSpec, 9, 13)
-	local btnSpecNext = mkBtn(specBar, "SpecNext", Localization.t(lang, "spec_next"), UDim2.new(0.24, 0, 0, 30), UDim2.new(0.74, 0, 0, 5), Color3.fromRGB(51, 65, 85))
+	local btnSpecNext = mkBtn(specBar, "SpecNext", Localization.t(lang, "spec_next"), UDim2.new(0.24, 0, 0, 30), UDim2.new(0.74, 0, 0, 5), THEME.surfaceAlt)
 
 	-- Panel Round Summary
 	local summaryPanel = Instance.new("Frame")
@@ -257,12 +359,13 @@ function HudController.init(remotes: ClientRemotes)
 	summaryPanel.AnchorPoint = Vector2.new(0.5, 0.5)
 	summaryPanel.Position = UDim2.new(0.5, 0, 0.5, 0)
 	summaryPanel.Size = UDim2.new(0.9, 0, 0, 200)
-	summaryPanel.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	summaryPanel.BackgroundColor3 = THEME.bgDark
 	summaryPanel.Visible = false
 	summaryPanel.ZIndex = 10
 	summaryPanel.Parent = gui
 	corner(summaryPanel, 14)
-	stroke(summaryPanel, Color3.fromRGB(250, 204, 21), 2)
+	stroke(summaryPanel, THEME.gold, 2)
+	addPanelGradient(summaryPanel, THEME.surface, THEME.bgDark)
 	local sumMax = Instance.new("UISizeConstraint")
 	sumMax.MaxSize = Vector2.new(400, 220)
 	sumMax.Parent = summaryPanel
@@ -294,7 +397,7 @@ function HudController.init(remotes: ClientRemotes)
 	votePanel.AnchorPoint = Vector2.new(0.5, 1)
 	votePanel.Position = UDim2.new(0.5, 0, 1, -74)
 	votePanel.Size = UDim2.new(0.92, 0, 0, 76)
-	votePanel.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	votePanel.BackgroundColor3 = THEME.bgDark
 	votePanel.BackgroundTransparency = 0.08
 	votePanel.Visible = false
 	votePanel.ZIndex = 4
@@ -316,8 +419,8 @@ function HudController.init(remotes: ClientRemotes)
 	voteTitle.Parent = votePanel
 	addTextLimit(voteTitle, 9, 13)
 
-	local voteBtn1 = mkBtn(votePanel, "VoteMap_1", "Map 1", UDim2.new(0.47, 0, 0, 40), UDim2.new(0.02, 0, 0, 28), Color3.fromRGB(30, 41, 59))
-	local voteBtn2 = mkBtn(votePanel, "VoteMap_2", "Map 2", UDim2.new(0.47, 0, 0, 40), UDim2.new(0.51, 0, 0, 28), Color3.fromRGB(30, 41, 59))
+	local voteBtn1 = mkBtn(votePanel, "VoteMap_1", "Map 1", UDim2.new(0.47, 0, 0, 40), UDim2.new(0.02, 0, 0, 28), THEME.surface)
+	local voteBtn2 = mkBtn(votePanel, "VoteMap_2", "Map 2", UDim2.new(0.47, 0, 0, 40), UDim2.new(0.51, 0, 0, 28), THEME.surface)
 	local voteId1 = "museum"
 	local voteId2 = "orbital_station"
 	voteBtn1.MouseButton1Click:Connect(function()
@@ -332,7 +435,7 @@ function HudController.init(remotes: ClientRemotes)
 	tutBox.Name = "TutorialChecklist"
 	tutBox.Position = UDim2.new(0, 8, 0, 152)
 	tutBox.Size = UDim2.new(0, 198, 0, 98)
-	tutBox.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	tutBox.BackgroundColor3 = THEME.bgDark
 	tutBox.BackgroundTransparency = 0.16
 	tutBox.Visible = false
 	tutBox.ZIndex = 4
@@ -492,12 +595,13 @@ function HudController.init(remotes: ClientRemotes)
 	shop.AnchorPoint = Vector2.new(0.5, 0.5)
 	shop.Position = UDim2.new(0.5, 0, 0.5, 0)
 	shop.Size = UDim2.new(0.94, 0, 0, 356)
-	shop.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	shop.BackgroundColor3 = THEME.bgDark
 	shop.Visible = false
 	shop.ZIndex = 20
 	shop.Parent = gui
 	corner(shop, 14)
-	stroke(shop, Color3.fromRGB(168, 85, 247), 2)
+	stroke(shop, THEME.violet, 2)
+	addPanelGradient(shop, THEME.surface, THEME.bgDark)
 	local smax = Instance.new("UISizeConstraint")
 	smax.MaxSize = Vector2.new(450, 368)
 	smax.Parent = shop
@@ -525,9 +629,9 @@ function HudController.init(remotes: ClientRemotes)
 	tabRow.BackgroundTransparency = 1
 	tabRow.Parent = shop
 	local btnTabUpg = mkBtn(tabRow, "TabUpg", Localization.t(lang, "tab_upgrades"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0, 0, 0, 0), Color3.fromRGB(147, 51, 234))
-	local btnTabSkins = mkBtn(tabRow, "TabSkins", Localization.t(lang, "tab_skins"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.253, 0, 0, 0), Color3.fromRGB(30, 41, 59))
-	local btnTabPass = mkBtn(tabRow, "TabPass", Localization.t(lang, "tab_passes"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.506, 0, 0, 0), Color3.fromRGB(30, 41, 59))
-	local btnTabGifts = mkBtn(tabRow, "TabGifts", Localization.t(lang, "tab_gifts"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.759, 0, 0, 0), Color3.fromRGB(30, 41, 59))
+	local btnTabSkins = mkBtn(tabRow, "TabSkins", Localization.t(lang, "tab_skins"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.253, 0, 0, 0), THEME.surface)
+	local btnTabPass = mkBtn(tabRow, "TabPass", Localization.t(lang, "tab_passes"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.506, 0, 0, 0), THEME.surface)
+	local btnTabGifts = mkBtn(tabRow, "TabGifts", Localization.t(lang, "tab_gifts"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.759, 0, 0, 0), THEME.surface)
 
 	local function makeTabScroll(name: string): ScrollingFrame
 		local sc = Instance.new("ScrollingFrame")
@@ -554,7 +658,7 @@ function HudController.init(remotes: ClientRemotes)
 	-- Tab 1: Upgrades
 	local upgButtons: { [string]: { btn: TextButton, nameEn: string, nameVi: string, baseCost: number, stepCost: number, maxLevel: number } } = {}
 	for _, upg in ipairs(GameConfig.F2P_UPGRADES) do
-		local ub = mkBtn(scrollUpg, "Upg_" .. upg.id, upg.nameEn, UDim2.new(1, -8, 0, 42), UDim2.new(0, 0, 0, 0), Color3.fromRGB(30, 41, 59))
+		local ub = mkBtn(scrollUpg, "Upg_" .. upg.id, upg.nameEn, UDim2.new(1, -8, 0, 42), UDim2.new(0, 0, 0, 0), THEME.surface)
 		local uIdCopy = upg.id
 		ub.MouseButton1Click:Connect(function()
 			remotes.shopAction:FireServer("upgrade", uIdCopy)
@@ -565,7 +669,7 @@ function HudController.init(remotes: ClientRemotes)
 	-- Tab 2: 5 Skin Súng + 6 Thành tựu
 	local skinButtons: { [string]: { btn: TextButton, nameEn: string, nameVi: string, cost: number, passKey: string } } = {}
 	for _, sk in ipairs(GameConfig.GUN_SKINS) do
-		local sb = mkBtn(scrollSkins, "Skin_" .. sk.id, sk.nameEn, UDim2.new(1, -8, 0, 40), UDim2.new(0, 0, 0, 0), Color3.fromRGB(30, 41, 59))
+		local sb = mkBtn(scrollSkins, "Skin_" .. sk.id, sk.nameEn, UDim2.new(1, -8, 0, 40), UDim2.new(0, 0, 0, 0), THEME.surface)
 		local sIdCopy = sk.id
 		sb.MouseButton1Click:Connect(function()
 			remotes.shopAction:FireServer("skin", sIdCopy)
@@ -587,7 +691,7 @@ function HudController.init(remotes: ClientRemotes)
 	for _, ach in ipairs(GameConfig.ACHIEVEMENTS) do
 		local al = Instance.new("TextLabel")
 		al.Size = UDim2.new(1, -8, 0, 26)
-		al.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+		al.BackgroundColor3 = THEME.surface
 		al.BackgroundTransparency = 0.25
 		al.TextColor3 = Color3.fromRGB(226, 232, 240)
 		al.Font = Enum.Font.GothamMedium
@@ -630,7 +734,7 @@ function HudController.init(remotes: ClientRemotes)
 		local box = Instance.new("TextLabel")
 		box.Size = UDim2.new(0.132, 0, 1, 0)
 		box.Position = UDim2.new((d - 1) * 0.144, 0, 0, 0)
-		box.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+		box.BackgroundColor3 = THEME.surface
 		box.TextColor3 = Color3.fromRGB(226, 232, 240)
 		box.Font = Enum.Font.GothamBold
 		box.TextScaled = true
@@ -664,7 +768,7 @@ function HudController.init(remotes: ClientRemotes)
 	codeRow.Parent = scrollGifts
 	local codeBox = Instance.new("TextBox")
 	codeBox.Size = UDim2.new(0.64, 0, 1, 0)
-	codeBox.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+	codeBox.BackgroundColor3 = THEME.surface
 	codeBox.TextColor3 = Color3.fromRGB(248, 250, 252)
 	codeBox.PlaceholderText = "GRAVITY12 / HEISTGOLD"
 	codeBox.Text = ""
@@ -692,10 +796,10 @@ function HudController.init(remotes: ClientRemotes)
 		scrollSkins.Visible = tab == "skins"
 		scrollPasses.Visible = tab == "passes"
 		scrollGifts.Visible = tab == "gifts"
-		btnTabUpg.BackgroundColor3 = if tab == "upgrades" then Color3.fromRGB(147, 51, 234) else Color3.fromRGB(30, 41, 59)
-		btnTabSkins.BackgroundColor3 = if tab == "skins" then Color3.fromRGB(147, 51, 234) else Color3.fromRGB(30, 41, 59)
-		btnTabPass.BackgroundColor3 = if tab == "passes" then Color3.fromRGB(147, 51, 234) else Color3.fromRGB(30, 41, 59)
-		btnTabGifts.BackgroundColor3 = if tab == "gifts" then Color3.fromRGB(147, 51, 234) else Color3.fromRGB(30, 41, 59)
+		btnTabUpg.BackgroundColor3 = if tab == "upgrades" then Color3.fromRGB(147, 51, 234) else THEME.surface
+		btnTabSkins.BackgroundColor3 = if tab == "skins" then Color3.fromRGB(147, 51, 234) else THEME.surface
+		btnTabPass.BackgroundColor3 = if tab == "passes" then Color3.fromRGB(147, 51, 234) else THEME.surface
+		btnTabGifts.BackgroundColor3 = if tab == "gifts" then Color3.fromRGB(147, 51, 234) else THEME.surface
 	end
 	setShopTab(activeTab)
 	btnTabUpg.MouseButton1Click:Connect(function()
@@ -711,18 +815,19 @@ function HudController.init(remotes: ClientRemotes)
 		setShopTab("gifts")
 	end)
 
-	-- Help Modal (giữ tên helpModal cho Check 7)
+	-- Help modal
 	local helpModal = Instance.new("Frame")
 	helpModal.Name = "helpModal"
 	helpModal.AnchorPoint = Vector2.new(0.5, 0.5)
 	helpModal.Position = UDim2.new(0.5, 0, 0.5, 0)
 	helpModal.Size = UDim2.new(0.92, 0, 0, 220)
-	helpModal.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	helpModal.BackgroundColor3 = THEME.bgDark
 	helpModal.Visible = false
 	helpModal.ZIndex = 20
 	helpModal.Parent = gui
 	corner(helpModal, 14)
-	stroke(helpModal, Color3.fromRGB(168, 85, 247), 2)
+	stroke(helpModal, THEME.violet, 2)
+	addPanelGradient(helpModal, THEME.surface, THEME.bgDark)
 	local hmax = Instance.new("UISizeConstraint")
 	hmax.MaxSize = Vector2.new(430, 240)
 	hmax.Parent = helpModal
@@ -739,7 +844,7 @@ function HudController.init(remotes: ClientRemotes)
 	helpText.Text = Localization.t(lang, "help_body")
 	helpText.Parent = helpModal
 
-	local btnCloseHelp = mkBtn(helpModal, "CloseHelp", Localization.t(lang, "btn_close"), UDim2.new(0, 110, 0, 38), UDim2.new(0.5, -55, 1, -46), Color3.fromRGB(51, 65, 85))
+	local btnCloseHelp = mkBtn(helpModal, "CloseHelp", Localization.t(lang, "btn_close"), UDim2.new(0, 110, 0, 38), UDim2.new(0.5, -55, 1, -46), THEME.surfaceAlt)
 	btnCloseHelp.MouseButton1Click:Connect(function()
 		helpModal.Visible = false
 	end)
@@ -750,12 +855,13 @@ function HudController.init(remotes: ClientRemotes)
 	settingsModal.AnchorPoint = Vector2.new(0.5, 0.5)
 	settingsModal.Position = UDim2.new(0.5, 0, 0.5, 0)
 	settingsModal.Size = UDim2.new(0.92, 0, 0, 316)
-	settingsModal.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	settingsModal.BackgroundColor3 = THEME.bgDark
 	settingsModal.Visible = false
 	settingsModal.ZIndex = 20
 	settingsModal.Parent = gui
 	corner(settingsModal, 14)
-	stroke(settingsModal, Color3.fromRGB(56, 189, 248), 2)
+	stroke(settingsModal, THEME.cyan, 2)
+	addPanelGradient(settingsModal, THEME.surface, THEME.bgDark)
 	local stMax = Instance.new("UISizeConstraint")
 	stMax.MaxSize = Vector2.new(390, 330)
 	stMax.Parent = settingsModal
@@ -777,11 +883,11 @@ function HudController.init(remotes: ClientRemotes)
 		settingsModal.Visible = false
 	end)
 
-	local btnSetLang = mkBtn(settingsModal, "SetLangBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 50), Color3.fromRGB(51, 65, 85))
-	local btnSetBgm = mkBtn(settingsModal, "SetBgmBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 94), Color3.fromRGB(30, 41, 59))
-	local btnSetSfx = mkBtn(settingsModal, "SetSfxBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 138), Color3.fromRGB(30, 41, 59))
-	local btnSetMotion = mkBtn(settingsModal, "SetMotionBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 182), Color3.fromRGB(30, 41, 59))
-	local btnSetCam = mkBtn(settingsModal, "SetCamBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 226), Color3.fromRGB(30, 41, 59))
+	local btnSetLang = mkBtn(settingsModal, "SetLangBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 50), THEME.surfaceAlt)
+	local btnSetBgm = mkBtn(settingsModal, "SetBgmBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 94), THEME.surface)
+	local btnSetSfx = mkBtn(settingsModal, "SetSfxBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 138), THEME.surface)
+	local btnSetMotion = mkBtn(settingsModal, "SetMotionBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 182), THEME.surface)
+	local btnSetCam = mkBtn(settingsModal, "SetCamBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 226), THEME.surface)
 	local btnSetHelp = mkBtn(settingsModal, "SetHelpBtn", Localization.t(lang, "settings_help"), UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 270), Color3.fromRGB(147, 51, 234))
 
 	local function refreshSettingsTexts()
@@ -844,7 +950,7 @@ function HudController.init(remotes: ClientRemotes)
 				sInfo.btn.BackgroundColor3 = Color3.fromRGB(180, 83, 9)
 			else
 				sInfo.btn.Text = sLabel .. " · " .. tostring(sInfo.cost) .. " " .. unit
-				sInfo.btn.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+				sInfo.btn.BackgroundColor3 = THEME.surface
 			end
 		end
 
@@ -878,7 +984,7 @@ function HudController.init(remotes: ClientRemotes)
 			elseif d == 7 then
 				box.BackgroundColor3 = Color3.fromRGB(14, 116, 144)
 			else
-				box.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+				box.BackgroundColor3 = THEME.surface
 			end
 		end
 	end
@@ -913,7 +1019,7 @@ function HudController.init(remotes: ClientRemotes)
 	local function renderFlipButtonVisual()
 		if isFlipLocked() then
 			btnFlip.Text = Localization.t(lang, "btn_locked")
-			btnFlip.BackgroundColor3 = Color3.fromRGB(51, 65, 85)
+			btnFlip.BackgroundColor3 = THEME.surfaceAlt
 			btnFlip.BackgroundTransparency = 0.45
 		elseif currentFlipCd > 0.05 then
 			btnFlip.Text = Localization.t(lang, "btn_flip") .. " (" .. tostring(math.ceil(currentFlipCd * 10) / 10) .. "s)"
@@ -930,7 +1036,7 @@ function HudController.init(remotes: ClientRemotes)
 		local act = st.playerData.contextAction
 		if act == "NONE" then
 			btnAct.Text = Localization.t(lang, "btn_locked")
-			btnAct.BackgroundColor3 = Color3.fromRGB(51, 65, 85)
+			btnAct.BackgroundColor3 = THEME.surfaceAlt
 			btnAct.BackgroundTransparency = 0.45
 		elseif act == "CAPTURE" then
 			btnAct.Text = Localization.t(lang, "btn_capture")
@@ -970,7 +1076,7 @@ function HudController.init(remotes: ClientRemotes)
 			banner.BackgroundColor3 = Color3.fromRGB(126, 34, 206)
 		else
 			banner.Text = if lang == "vi" then st.bannerVi else st.bannerEn
-			banner.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+			banner.BackgroundColor3 = THEME.surface
 		end
 		stormBorder.Visible = st.gravityStormActive and not EffectsAndAudioController.isReduceMotion()
 		EffectsAndAudioController.setPhaseBgm(st.phase, st.gravityStormActive)
@@ -980,27 +1086,18 @@ function HudController.init(remotes: ClientRemotes)
 		end
 
 		if st.playerData.captured then
-			statusMeter.Visible = true
-			statusMeter.BackgroundColor3 = Color3.fromRGB(185, 28, 28)
-			statusMeter.Text = Localization.tf(lang, "hud_captured_meter", { sec = st.playerData.captureTimer })
+			local maxSec = math.max(1, st.playerData.captureMax)
+			setStatusMeter(true, THEME.crimsonDark, st.playerData.captureTimer / maxSec, Localization.tf(lang, "hud_captured_meter", { sec = st.playerData.captureTimer }))
 		elseif st.playerData.rescueProgress > 0 then
-			statusMeter.Visible = true
-			statusMeter.BackgroundColor3 = Color3.fromRGB(21, 128, 61)
-			statusMeter.Text = Localization.tf(lang, "hud_rescue_meter", { pct = st.playerData.rescueProgress })
+			setStatusMeter(true, THEME.emerald, st.playerData.rescueProgress / 100, Localization.tf(lang, "hud_rescue_meter", { pct = st.playerData.rescueProgress }))
 		elseif st.playerData.immuneTimer > 0 then
-			statusMeter.Visible = true
-			statusMeter.BackgroundColor3 = Color3.fromRGB(3, 105, 161)
-			statusMeter.Text = Localization.tf(lang, "hud_immune_tag", { sec = st.playerData.immuneTimer })
+			setStatusMeter(true, THEME.teal, st.playerData.immuneTimer / GameConfig.RESCUE_IMMUNE_SEC, Localization.tf(lang, "hud_immune_tag", { sec = st.playerData.immuneTimer }))
 		elseif st.playerData.carryingRelic then
-			statusMeter.Visible = true
-			statusMeter.BackgroundColor3 = Color3.fromRGB(180, 83, 9)
-			statusMeter.Text = Localization.t(lang, "hud_carrying_relic")
+			setStatusMeter(true, THEME.amber, 1, Localization.t(lang, "hud_carrying_relic"))
 		elseif st.phase == "INTERMISSION" then
-			statusMeter.Visible = true
-			statusMeter.BackgroundColor3 = Color3.fromRGB(51, 65, 85)
-			statusMeter.Text = Localization.tf(lang, "hud_guard_chance", { pct = st.playerData.guardChancePct })
+			setStatusMeter(true, THEME.surfaceAlt, st.playerData.guardChancePct / 100, Localization.tf(lang, "hud_guard_chance", { pct = st.playerData.guardChancePct }))
 		else
-			statusMeter.Visible = false
+			setStatusMeter(false, nil, nil, nil)
 		end
 
 		if st.phase == "ROUND_SUMMARY" and st.roundSummary then
@@ -1030,8 +1127,8 @@ function HudController.init(remotes: ClientRemotes)
 			local n2 = if lang == "vi" then opt2.nameVi else opt2.nameEn
 			voteBtn1.Text = n1 .. " (" .. tostring(opt1.votes) .. ")"
 			voteBtn2.Text = n2 .. " (" .. tostring(opt2.votes) .. ")"
-			voteBtn1.BackgroundColor3 = if st.playerData.myMapVote == opt1.id then Color3.fromRGB(14, 165, 233) else Color3.fromRGB(30, 41, 59)
-			voteBtn2.BackgroundColor3 = if st.playerData.myMapVote == opt2.id then Color3.fromRGB(14, 165, 233) else Color3.fromRGB(30, 41, 59)
+			voteBtn1.BackgroundColor3 = if st.playerData.myMapVote == opt1.id then Color3.fromRGB(14, 165, 233) else THEME.surface
+			voteBtn2.BackgroundColor3 = if st.playerData.myMapVote == opt2.id then Color3.fromRGB(14, 165, 233) else THEME.surface
 		else
 			votePanel.Visible = false
 		end

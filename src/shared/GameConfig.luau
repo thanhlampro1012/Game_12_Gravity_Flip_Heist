@@ -1,10 +1,5 @@
 --!strict
--- src/shared/GameConfig.luau
--- Bảng cân bằng kinh tế (Audit Pha 4.3):
--- - Thu nhập TB / ván (~3 phút): ~200–360 Xu (không tính pass).
--- - Tổng chi 4 nâng cấp F2P (Lv1..Lv5): 10,600 Xu ≈ 30–35 ván (nâng Lv1 ngay sau ~1 ván).
--- - Tổng chi 3 Skin Súng mua bằng Xu: 4,600 Xu (600 + 1,400 + 2,600).
--- - Chuỗi 7 ngày: tổng 2,570 Xu + mở khóa miễn phí skin cyber_cyan ở Ngày 7 (hoặc +400 Xu nếu đã có).
+-- Cấu hình gameplay, cân bằng xu, nâng cấp, skin súng, thành tựu và giftcode
 
 local GameConfig = {
 	MAP_FOLDER_NAME = "GravityHeistMap",

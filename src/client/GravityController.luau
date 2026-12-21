@@ -1,6 +1,5 @@
 --!strict
--- src/client/GravityController.luau
--- Điều khiển mượt trên trần ngược bằng LinearVelocity (trục X/Z), bảo toàn yaw & tùy chọn lật camera mượt
+-- Hỗ trợ di chuyển trên trần và xoay camera khi đảo trọng lực
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -50,7 +49,7 @@ local function ensureCeilingAssist(hrp: BasePart): LinearVelocity
 	lv.Attachment0 = att
 	lv.RelativeTo = Enum.ActuatorRelativeTo.World
 	lv.ForceLimitMode = Enum.ForceLimitMode.PerAxis
-	-- Khóa lực trên trục Y = 0 để không cản lực hút trần của VectorForce
+	-- Đặt MaxAxesForce Y = 0 để không triệt tiêu lực đẩy lên trần
 	local mass = math.max(1, hrp.AssemblyMass)
 	lv.MaxAxesForce = Vector3.new(mass * 95, 0, mass * 95)
 	lv.VectorVelocity = Vector3.new(0, 0, 0)

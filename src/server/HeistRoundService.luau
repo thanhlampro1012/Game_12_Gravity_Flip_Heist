@@ -1,6 +1,5 @@
 --!strict
--- src/server/HeistRoundService.luau
--- Asymmetric 1v4 FTF-Twist: Đảo trọng lực mượt (VectorForce + AlignOrientation), bắt giam có đếm loại, giải cứu 2.5s miễn nhiễm, vòng 1v4 & Round Summary
+-- Quản lý vòng chơi, đảo trọng lực, bắt giữ, giải cứu và điều kiện thắng thua
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -1682,7 +1681,7 @@ function HeistRoundService.heartbeat(dt: number)
 			rotor.CFrame = CFrame.new(heliRotorBasePos) * CFrame.Angles(0, clockTimeAccum * rotorSpeed, 0)
 		end
 
-		-- 5. Tượng Vàng kéo trôi theo dây cáp 3D sau lưng người mang
+		-- 5. Tượng Vàng kéo trôi theo dây cáp khi có người mang, hoặc xoay nhẹ bồng bềnh trên bệ
 		if relicCarrierId > 0 then
 			local carrier = Players:GetPlayerByUserId(relicCarrierId)
 			local cChar = if carrier then carrier.Character else nil
@@ -1692,6 +1691,12 @@ function HeistRoundService.heartbeat(dt: number)
 				local targetPos = cHrp.Position - cHrp.CFrame.LookVector * 5.2 + Vector3.new(0, 2.2 + math.sin(clockTimeAccum * 4) * 0.45, 0)
 				local smoothed = relic.Position:Lerp(targetPos, math.clamp(dt * 8, 0, 1))
 				relic.CFrame = CFrame.new(smoothed) * CFrame.Angles(0, clockTimeAccum * 1.8, 0)
+			end
+		elseif aiBotRelicCarrierId == "" then
+			local idleRelic = mapRef:FindFirstChild("GoldenRelic")
+			if idleRelic and idleRelic:IsA("BasePart") then
+				local bobY = math.sin(clockTimeAccum * 2.4) * 0.35
+				idleRelic.CFrame = CFrame.new(activeMap.relicPos + Vector3.new(0, bobY, 0)) * CFrame.Angles(0, clockTimeAccum * 0.9, 0)
 			end
 		end
 	end
