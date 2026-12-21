@@ -1,0 +1,152 @@
+--!strict
+-- src/server/SecurityGuard.luau
+-- Chống Exploit, Sliding-Window Rate Limiter, Validator chặt & Movement/Teleport Sanity Checker có Grace Window
+
+local SecurityGuard = {}
+local lastAt: { [string]: number } = {}
+local logWin: { [string]: { number } } = {}
+local lastValidPos: { [number]: Vector3 } = {}
+local graceUntil: { [number]: number } = {}
+local exploitStrikes: { [number]: number } = {}
+
+function SecurityGuard.isSafeShortString(val: unknown, maxLen: number): boolean
+	if type(val) ~= "string" then
+		return false
+	end
+	local s = val :: string
+	return #s > 0 and #s <= maxLen
+end
+
+function SecurityGuard.isFiniteNumber(val: unknown, minVal: number, maxVal: number): boolean
+	if type(val) ~= "number" then
+		return false
+	end
+	local n = val :: number
+	if n ~= n or n == math.huge or n == -math.huge then
+		return false
+	end
+	return n >= minVal and n <= maxVal
+end
+
+function SecurityGuard.isValidEnum(val: unknown, allowed: { [string]: boolean }): boolean
+	if type(val) ~= "string" then
+		return false
+	end
+	return allowed[val :: string] == true
+end
+
+function SecurityGuard.checkRateLimit(player: Player, channel: string, minCd: number, maxPerSec: number): boolean
+	local now = os.clock()
+	local key = tostring(player.UserId) .. ":" .. channel
+	local prev = lastAt[key]
+	if prev and (now - prev) < minCd then
+		return false
+	end
+	local log = logWin[key]
+	if not log then
+		log = {}
+		logWin[key] = log
+	end
+	local wp = 1
+	for rp = 1, #log do
+		if (now - log[rp]) < 1.0 then
+			log[wp] = log[rp]
+			wp += 1
+		end
+	end
+	for cp = #log, wp, -1 do
+		log[cp] = nil
+	end
+	if #log >= maxPerSec then
+		return false
+	end
+	table.insert(log, now)
+	lastAt[key] = now
+	return true
+end
+
+function SecurityGuard.grantMovementGrace(userId: number, seconds: number)
+	local target = os.clock() + math.max(0, seconds)
+	local prev = graceUntil[userId] or 0
+	if target > prev then
+		graceUntil[userId] = target
+	end
+end
+
+function SecurityGuard.resetMovementState(userId: number, safePos: Vector3)
+	lastValidPos[userId] = safePos
+	graceUntil[userId] = os.clock() + 1.5
+end
+
+function SecurityGuard.recordStrike(userId: number, _reason: string): number
+	local count = (exploitStrikes[userId] or 0) + 1
+	exploitStrikes[userId] = count
+	return count
+end
+
+function SecurityGuard.validateMovement(
+	userId: number,
+	pos: Vector3,
+	dt: number,
+	maxRoomX: number,
+	maxRoomZ: number,
+	maxY: number
+): (boolean, Vector3?)
+	-- 1. Kiểm tra NaN / vô hạn / vượt biên phòng
+	if pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z then
+		return false, lastValidPos[userId] or Vector3.new(0, 3, 30)
+	end
+	if math.abs(pos.X) > maxRoomX + 6 or math.abs(pos.Z) > maxRoomZ + 6 or pos.Y < -10 or pos.Y > maxY + 10 then
+		local clamped = Vector3.new(
+			math.clamp(pos.X, -maxRoomX + 4, maxRoomX - 4),
+			math.clamp(pos.Y, 2.5, maxY - 2),
+			math.clamp(pos.Z, -maxRoomZ + 4, maxRoomZ - 4)
+		)
+		SecurityGuard.recordStrike(userId, "out_of_bounds")
+		lastValidPos[userId] = clamped
+		return false, clamped
+	end
+
+	-- 2. Trong cửa sổ miễn trừ (Flip, Storm, Capture, Rescue, Respawn, Đổi map) → cập nhật vị trí hợp lệ
+	local now = os.clock()
+	if (graceUntil[userId] or 0) >= now then
+		lastValidPos[userId] = pos
+		return true, nil
+	end
+
+	local prev = lastValidPos[userId]
+	if not prev then
+		lastValidPos[userId] = pos
+		return true, nil
+	end
+
+	-- 3. Ngưỡng khoan dung cho phép chạy nhanh + ping spike, chặn teleport xuyên phòng
+	local stepDist = (pos - prev).Magnitude
+	local maxAllowed = (24 + 28) * math.clamp(dt, 0.05, 1.0) + 14
+	if stepDist > maxAllowed then
+		SecurityGuard.recordStrike(userId, "teleport")
+		return false, prev
+	end
+
+	lastValidPos[userId] = pos
+	return true, nil
+end
+
+function SecurityGuard.cleanupPlayer(userId: number)
+	local prefix = tostring(userId) .. ":"
+	for k in pairs(lastAt) do
+		if string.sub(k, 1, #prefix) == prefix then
+			lastAt[k] = nil
+		end
+	end
+	for k in pairs(logWin) do
+		if string.sub(k, 1, #prefix) == prefix then
+			logWin[k] = nil
+		end
+	end
+	lastValidPos[userId] = nil
+	graceUntil[userId] = nil
+	exploitStrikes[userId] = nil
+end
+
+return SecurityGuard

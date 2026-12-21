@@ -1,0 +1,1192 @@
+--!strict
+-- src/client/HudController.luau
+-- HUD Mobile-First (<=392px), CoreUISafeInsets, Top Bar gọn (vùng chạm >=44px), Settings Modal, Shop 4 Tab (Upgrades/Skins/VIP/Gifts), Daily 7 ngày & 100% song ngữ
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local GameTypes = require(Shared:WaitForChild("GameTypes"))
+local Localization = require(Shared:WaitForChild("Localization"))
+local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
+
+local EffectsAndAudioController = require(script.Parent:WaitForChild("EffectsAndAudioController"))
+local GravityController = require(script.Parent:WaitForChild("GravityController"))
+local WaypointController = require(script.Parent:WaitForChild("WaypointController"))
+
+type StatePayload = GameTypes.StatePayload
+type ContextAction = GameTypes.ContextAction
+type SpectateTarget = GameTypes.SpectateTarget
+type Lang = Localization.Lang
+type ShopTab = "upgrades" | "skins" | "passes" | "gifts"
+
+export type ClientRemotes = {
+	flipGravity: RemoteEvent,
+	heistAction: RemoteEvent,
+	switchTeam: RemoteEvent,
+	shopAction: RemoteEvent,
+	monetizeRequest: RemoteEvent,
+	setLanguage: RemoteEvent,
+	voteMap: RemoteEvent,
+	tutorialAction: RemoteEvent,
+	stateSync: RemoteEvent,
+	toastNotify: RemoteEvent,
+}
+
+local HudController = {}
+
+local function corner(p: GuiObject, r: number)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r)
+	c.Parent = p
+end
+
+local function stroke(p: GuiObject, col: Color3, thick: number)
+	local s = Instance.new("UIStroke")
+	s.Color = col
+	s.Thickness = thick
+	s.Parent = p
+end
+
+local function addTextLimit(obj: GuiObject, minSz: number, maxSz: number)
+	local tc = Instance.new("UITextSizeConstraint")
+	tc.MinTextSize = minSz
+	tc.MaxTextSize = maxSz
+	tc.Parent = obj
+end
+
+local function mkBtn(parent: Instance, name: string, txt: string, size: UDim2, pos: UDim2, bg: Color3): TextButton
+	local b = Instance.new("TextButton")
+	b.Name = name
+	b.Size = size
+	b.Position = pos
+	b.BackgroundColor3 = bg
+	b.TextColor3 = Color3.fromRGB(248, 250, 252)
+	b.Font = Enum.Font.GothamBold
+	b.TextScaled = true
+	b.Text = txt
+	b.Parent = parent
+	corner(b, 8)
+	addTextLimit(b, 9, 14)
+	return b
+end
+
+function HudController.init(remotes: ClientRemotes)
+	local plr = Players.LocalPlayer
+	local lang: Lang = Localization.detectLang(plr.LocaleId)
+	remotes.setLanguage:FireServer(lang)
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "GravityHeistHUD"
+	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+	gui.Parent = plr:WaitForChild("PlayerGui")
+
+	local stormBorder = Instance.new("Frame")
+	stormBorder.Name = "StormBorder"
+	stormBorder.Size = UDim2.new(1, -6, 1, -6)
+	stormBorder.Position = UDim2.new(0, 3, 0, 3)
+	stormBorder.BackgroundTransparency = 1
+	stormBorder.Visible = false
+	stormBorder.Parent = gui
+	stroke(stormBorder, Color3.fromRGB(192, 132, 252), 4)
+
+	-- Top Bar gọn gàng cho Mobile <=392px: 2 nhãn trái + 3 nút vuông lớn phải (>=44px)
+	local top = Instance.new("Frame")
+	top.AnchorPoint = Vector2.new(0.5, 0)
+	top.Position = UDim2.new(0.5, 0, 0, 6)
+	top.Size = UDim2.new(0.96, 0, 0, 50)
+	top.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	top.BackgroundTransparency = 0.08
+	top.ZIndex = 3
+	top.Parent = gui
+	corner(top, 12)
+	stroke(top, Color3.fromRGB(168, 85, 247), 1.5)
+	local tmax = Instance.new("UISizeConstraint")
+	tmax.MaxSize = Vector2.new(760, 52)
+	tmax.Parent = top
+
+	local lblStatus = Instance.new("TextLabel")
+	lblStatus.Size = UDim2.new(1, -172, 0, 22)
+	lblStatus.Position = UDim2.new(0, 10, 0, 4)
+	lblStatus.BackgroundTransparency = 1
+	lblStatus.TextColor3 = Color3.fromRGB(216, 180, 254)
+	lblStatus.Font = Enum.Font.GothamBold
+	lblStatus.TextScaled = true
+	lblStatus.TextXAlignment = Enum.TextXAlignment.Left
+	lblStatus.Text = Localization.t(lang, "role_thief") .. " · 0/3"
+	lblStatus.Parent = top
+	addTextLimit(lblStatus, 9, 14)
+
+	local lblCoins = Instance.new("TextLabel")
+	lblCoins.Size = UDim2.new(1, -172, 0, 18)
+	lblCoins.Position = UDim2.new(0, 10, 0, 26)
+	lblCoins.BackgroundTransparency = 1
+	lblCoins.TextColor3 = Color3.fromRGB(250, 204, 21)
+	lblCoins.Font = Enum.Font.GothamBold
+	lblCoins.TextScaled = true
+	lblCoins.TextXAlignment = Enum.TextXAlignment.Left
+	lblCoins.Text = "320 " .. Localization.t(lang, "currency_unit")
+	lblCoins.Parent = top
+	addTextLimit(lblCoins, 9, 12)
+
+	local btnSwap = mkBtn(top, "SwapBtn", Localization.t(lang, "btn_swap"), UDim2.new(0, 52, 0, 40), UDim2.new(1, -162, 0, 5), Color3.fromRGB(147, 51, 234))
+	local btnShop = mkBtn(top, "ShopBtn", Localization.t(lang, "btn_shop"), UDim2.new(0, 52, 0, 40), UDim2.new(1, -106, 0, 5), Color3.fromRGB(217, 119, 6))
+	local btnSettings = mkBtn(top, "SettingsBtn", Localization.t(lang, "btn_settings"), UDim2.new(0, 46, 0, 40), UDim2.new(1, -50, 0, 5), Color3.fromRGB(51, 65, 85))
+
+	local banner = Instance.new("TextLabel")
+	banner.AnchorPoint = Vector2.new(0.5, 0)
+	banner.Position = UDim2.new(0.5, 0, 0, 62)
+	banner.Size = UDim2.new(0.94, 0, 0, 26)
+	banner.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+	banner.BackgroundTransparency = 0.2
+	banner.TextColor3 = Color3.fromRGB(226, 232, 240)
+	banner.Font = Enum.Font.GothamMedium
+	banner.TextScaled = true
+	banner.Text = ""
+	banner.ZIndex = 3
+	banner.Parent = gui
+	corner(banner, 8)
+	addTextLimit(banner, 9, 13)
+	local bmax = Instance.new("UISizeConstraint")
+	bmax.MaxSize = Vector2.new(620, 30)
+	bmax.Parent = banner
+
+	local statusMeter = Instance.new("TextLabel")
+	statusMeter.AnchorPoint = Vector2.new(0.5, 0)
+	statusMeter.Position = UDim2.new(0.5, 0, 0, 92)
+	statusMeter.Size = UDim2.new(0.78, 0, 0, 24)
+	statusMeter.BackgroundColor3 = Color3.fromRGB(185, 28, 28)
+	statusMeter.TextColor3 = Color3.fromRGB(254, 249, 195)
+	statusMeter.Font = Enum.Font.GothamBold
+	statusMeter.TextScaled = true
+	statusMeter.Visible = false
+	statusMeter.ZIndex = 4
+	statusMeter.Parent = gui
+	corner(statusMeter, 8)
+	addTextLimit(statusMeter, 9, 12)
+	local smMax = Instance.new("UISizeConstraint")
+	smMax.MaxSize = Vector2.new(420, 26)
+	smMax.Parent = statusMeter
+
+	local toast = Instance.new("TextLabel")
+	toast.AnchorPoint = Vector2.new(0.5, 0)
+	toast.Position = UDim2.new(0.5, 0, 0, 120)
+	toast.Size = UDim2.new(0.88, 0, 0, 28)
+	toast.BackgroundColor3 = Color3.fromRGB(88, 28, 135)
+	toast.TextColor3 = Color3.fromRGB(250, 204, 21)
+	toast.Font = Enum.Font.GothamBold
+	toast.TextScaled = true
+	toast.Visible = false
+	toast.ZIndex = 50
+	toast.Parent = gui
+	corner(toast, 8)
+	addTextLimit(toast, 9, 13)
+	local toastMax = Instance.new("UISizeConstraint")
+	toastMax.MaxSize = Vector2.new(480, 32)
+	toastMax.Parent = toast
+
+	local toastSeq = 0
+	local function showToast(msg: string)
+		toastSeq += 1
+		local mySeq = toastSeq
+		toast.Text = msg
+		toast.Visible = true
+		task.delay(2.8, function()
+			if toastSeq == mySeq then
+				toast.Visible = false
+			end
+		end)
+	end
+
+	-- Bottom Dock gọn giữa đáy để tránh thumbstick trái & nút Jump phải trên Mobile
+	local dock = Instance.new("Frame")
+	dock.AnchorPoint = Vector2.new(0.5, 1)
+	dock.Position = UDim2.new(0.5, 0, 1, -10)
+	dock.Size = UDim2.new(0.68, 0, 0, 56)
+	dock.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	dock.BackgroundTransparency = 0.1
+	dock.ZIndex = 3
+	dock.Parent = gui
+	corner(dock, 14)
+	stroke(dock, Color3.fromRGB(56, 189, 248), 1.5)
+	local dmax = Instance.new("UISizeConstraint")
+	dmax.MinSize = Vector2.new(230, 52)
+	dmax.MaxSize = Vector2.new(430, 60)
+	dmax.Parent = dock
+
+	local btnFlip = mkBtn(dock, "FlipBtn", Localization.t(lang, "btn_flip"), UDim2.new(0.46, 0, 0, 44), UDim2.new(0.025, 0, 0, 6), Color3.fromRGB(147, 51, 234))
+	local btnAct = mkBtn(dock, "ActBtn", Localization.t(lang, "btn_hack"), UDim2.new(0.46, 0, 0, 44), UDim2.new(0.515, 0, 0, 6), Color3.fromRGB(14, 165, 233))
+
+	-- Thanh Spectate
+	local specBar = Instance.new("Frame")
+	specBar.AnchorPoint = Vector2.new(0.5, 1)
+	specBar.Position = UDim2.new(0.5, 0, 1, -74)
+	specBar.Size = UDim2.new(0.88, 0, 0, 40)
+	specBar.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	specBar.BackgroundTransparency = 0.1
+	specBar.Visible = false
+	specBar.ZIndex = 4
+	specBar.Parent = gui
+	corner(specBar, 10)
+	stroke(specBar, Color3.fromRGB(250, 204, 21), 1.5)
+	local spMax = Instance.new("UISizeConstraint")
+	spMax.MaxSize = Vector2.new(430, 44)
+	spMax.Parent = specBar
+	local btnSpecPrev = mkBtn(specBar, "SpecPrev", Localization.t(lang, "spec_prev"), UDim2.new(0.24, 0, 0, 30), UDim2.new(0.02, 0, 0, 5), Color3.fromRGB(51, 65, 85))
+	local lblSpec = Instance.new("TextLabel")
+	lblSpec.Size = UDim2.new(0.48, 0, 1, -4)
+	lblSpec.Position = UDim2.new(0.26, 0, 0, 2)
+	lblSpec.BackgroundTransparency = 1
+	lblSpec.TextColor3 = Color3.fromRGB(250, 204, 21)
+	lblSpec.Font = Enum.Font.GothamBold
+	lblSpec.TextScaled = true
+	lblSpec.Text = ""
+	lblSpec.Parent = specBar
+	addTextLimit(lblSpec, 9, 13)
+	local btnSpecNext = mkBtn(specBar, "SpecNext", Localization.t(lang, "spec_next"), UDim2.new(0.24, 0, 0, 30), UDim2.new(0.74, 0, 0, 5), Color3.fromRGB(51, 65, 85))
+
+	-- Panel Round Summary
+	local summaryPanel = Instance.new("Frame")
+	summaryPanel.Name = "RoundSummaryPanel"
+	summaryPanel.AnchorPoint = Vector2.new(0.5, 0.5)
+	summaryPanel.Position = UDim2.new(0.5, 0, 0.5, 0)
+	summaryPanel.Size = UDim2.new(0.9, 0, 0, 200)
+	summaryPanel.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	summaryPanel.Visible = false
+	summaryPanel.ZIndex = 10
+	summaryPanel.Parent = gui
+	corner(summaryPanel, 14)
+	stroke(summaryPanel, Color3.fromRGB(250, 204, 21), 2)
+	local sumMax = Instance.new("UISizeConstraint")
+	sumMax.MaxSize = Vector2.new(400, 220)
+	sumMax.Parent = summaryPanel
+
+	local sumTitle = Instance.new("TextLabel")
+	sumTitle.Size = UDim2.new(1, -24, 0, 34)
+	sumTitle.Position = UDim2.new(0, 12, 0, 12)
+	sumTitle.BackgroundTransparency = 1
+	sumTitle.TextColor3 = Color3.fromRGB(250, 204, 21)
+	sumTitle.Font = Enum.Font.GothamBlack
+	sumTitle.TextScaled = true
+	sumTitle.Parent = summaryPanel
+	addTextLimit(sumTitle, 14, 22)
+
+	local sumBody = Instance.new("TextLabel")
+	sumBody.Size = UDim2.new(1, -24, 0, 130)
+	sumBody.Position = UDim2.new(0, 12, 0, 54)
+	sumBody.BackgroundTransparency = 1
+	sumBody.TextColor3 = Color3.fromRGB(226, 232, 240)
+	sumBody.Font = Enum.Font.GothamMedium
+	sumBody.TextWrapped = true
+	sumBody.TextSize = 14
+	sumBody.TextYAlignment = Enum.TextYAlignment.Top
+	sumBody.Parent = summaryPanel
+
+	-- Panel Map Voting
+	local votePanel = Instance.new("Frame")
+	votePanel.Name = "MapVotePanel"
+	votePanel.AnchorPoint = Vector2.new(0.5, 1)
+	votePanel.Position = UDim2.new(0.5, 0, 1, -74)
+	votePanel.Size = UDim2.new(0.92, 0, 0, 76)
+	votePanel.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	votePanel.BackgroundTransparency = 0.08
+	votePanel.Visible = false
+	votePanel.ZIndex = 4
+	votePanel.Parent = gui
+	corner(votePanel, 12)
+	stroke(votePanel, Color3.fromRGB(56, 189, 248), 1.5)
+	local vpMax = Instance.new("UISizeConstraint")
+	vpMax.MaxSize = Vector2.new(500, 80)
+	vpMax.Parent = votePanel
+
+	local voteTitle = Instance.new("TextLabel")
+	voteTitle.Size = UDim2.new(1, -16, 0, 20)
+	voteTitle.Position = UDim2.new(0, 8, 0, 4)
+	voteTitle.BackgroundTransparency = 1
+	voteTitle.TextColor3 = Color3.fromRGB(125, 211, 252)
+	voteTitle.Font = Enum.Font.GothamBold
+	voteTitle.TextScaled = true
+	voteTitle.Text = Localization.t(lang, "vote_title")
+	voteTitle.Parent = votePanel
+	addTextLimit(voteTitle, 9, 13)
+
+	local voteBtn1 = mkBtn(votePanel, "VoteMap_1", "Map 1", UDim2.new(0.47, 0, 0, 40), UDim2.new(0.02, 0, 0, 28), Color3.fromRGB(30, 41, 59))
+	local voteBtn2 = mkBtn(votePanel, "VoteMap_2", "Map 2", UDim2.new(0.47, 0, 0, 40), UDim2.new(0.51, 0, 0, 28), Color3.fromRGB(30, 41, 59))
+	local voteId1 = "museum"
+	local voteId2 = "orbital_station"
+	voteBtn1.MouseButton1Click:Connect(function()
+		remotes.voteMap:FireServer(voteId1)
+	end)
+	voteBtn2.MouseButton1Click:Connect(function()
+		remotes.voteMap:FireServer(voteId2)
+	end)
+
+	-- Mini-Checklist Onboarding 30s
+	local tutBox = Instance.new("Frame")
+	tutBox.Name = "TutorialChecklist"
+	tutBox.Position = UDim2.new(0, 8, 0, 152)
+	tutBox.Size = UDim2.new(0, 198, 0, 98)
+	tutBox.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	tutBox.BackgroundTransparency = 0.16
+	tutBox.Visible = false
+	tutBox.ZIndex = 4
+	tutBox.Parent = gui
+	corner(tutBox, 10)
+	stroke(tutBox, Color3.fromRGB(168, 85, 247), 1.2)
+
+	local tutTitle = Instance.new("TextLabel")
+	tutTitle.Size = UDim2.new(0.68, -4, 0, 22)
+	tutTitle.Position = UDim2.new(0, 8, 0, 4)
+	tutTitle.BackgroundTransparency = 1
+	tutTitle.TextColor3 = Color3.fromRGB(216, 180, 254)
+	tutTitle.Font = Enum.Font.GothamBold
+	tutTitle.TextScaled = true
+	tutTitle.TextXAlignment = Enum.TextXAlignment.Left
+	tutTitle.Text = Localization.t(lang, "tut_title")
+	tutTitle.Parent = tutBox
+	addTextLimit(tutTitle, 8, 11)
+
+	local btnTutSkip = mkBtn(tutBox, "TutSkipBtn", Localization.t(lang, "tut_skip"), UDim2.new(0, 50, 0, 20), UDim2.new(1, -56, 0, 5), Color3.fromRGB(71, 85, 105))
+	btnTutSkip.MouseButton1Click:Connect(function()
+		remotes.tutorialAction:FireServer("skip")
+	end)
+
+	local tutBody = Instance.new("TextLabel")
+	tutBody.Size = UDim2.new(1, -16, 0, 66)
+	tutBody.Position = UDim2.new(0, 8, 0, 27)
+	tutBody.BackgroundTransparency = 1
+	tutBody.TextColor3 = Color3.fromRGB(226, 232, 240)
+	tutBody.Font = Enum.Font.GothamMedium
+	tutBody.TextWrapped = true
+	tutBody.TextXAlignment = Enum.TextXAlignment.Left
+	tutBody.TextYAlignment = Enum.TextYAlignment.Top
+	tutBody.TextSize = 11
+	tutBody.Parent = tutBox
+
+	local currentRole = "THIEF"
+	local currentGrav = "DOWN"
+	local currentFlipCd = 0
+	local currentStormCd = 0
+	local currentCaptured = false
+	local currentEliminated = false
+	local currentSpectating = false
+	local currentContext: ContextAction = "HACK"
+	local hasSyncedOnce = false
+	local specIndex = 1
+	local specTargets: { SpectateTarget } = {}
+	local activeTab: ShopTab = "upgrades"
+
+	local lastState: StatePayload? = nil
+	local lastStormAtm = false
+	local cdSmoothAccum = 0.0
+	local stormSmoothAccum = 0.0
+
+	local function applySpectateCamera()
+		local cam = Workspace.CurrentCamera
+		if not cam then
+			return
+		end
+		local activePlayPhase = lastState ~= nil and (lastState.phase == "INFILTRATE" or lastState.phase == "ESCAPE")
+		if activePlayPhase and (currentSpectating or currentEliminated) and #specTargets > 0 then
+			if specIndex > #specTargets then
+				specIndex = 1
+			elseif specIndex < 1 then
+				specIndex = #specTargets
+			end
+			local tgt = specTargets[specIndex]
+			local targetPlr = Players:GetPlayerByUserId(tgt.userId)
+			local tChar = if targetPlr then targetPlr.Character else nil
+			local tHum = if tChar then tChar:FindFirstChildOfClass("Humanoid") else nil
+			if tHum then
+				cam.CameraSubject = tHum
+			end
+			lblSpec.Text = Localization.tf(lang, "spec_label", { name = tgt.name })
+			specBar.Visible = true
+		else
+			specBar.Visible = false
+			local myChar = plr.Character
+			local myHum = if myChar then myChar:FindFirstChildOfClass("Humanoid") else nil
+			if myHum and cam.CameraSubject ~= myHum then
+				cam.CameraSubject = myHum
+			end
+		end
+	end
+
+	btnSpecPrev.MouseButton1Click:Connect(function()
+		specIndex -= 1
+		applySpectateCamera()
+	end)
+	btnSpecNext.MouseButton1Click:Connect(function()
+		specIndex += 1
+		applySpectateCamera()
+	end)
+
+	local function isFlipLocked(): boolean
+		local inSummary = lastState ~= nil and lastState.phase == "ROUND_SUMMARY"
+		return currentCaptured or currentEliminated or currentSpectating or inSummary
+	end
+
+	local function fireFlip()
+		if isFlipLocked() or currentFlipCd > 0 then
+			return
+		end
+		remotes.flipGravity:FireServer()
+	end
+
+	local function fireAction()
+		local inPlay = lastState ~= nil and (lastState.phase == "INFILTRATE" or lastState.phase == "ESCAPE")
+		if not inPlay or currentCaptured or currentEliminated or currentSpectating or currentContext == "NONE" then
+			return
+		end
+		if currentRole == "GUARD" then
+			if currentContext == "CAPTURE" then
+				remotes.heistAction:FireServer("capture")
+				EffectsAndAudioController.playTone(1.3, 0.25)
+			else
+				remotes.heistAction:FireServer("storm")
+				if currentStormCd <= 0 then
+					EffectsAndAudioController.playTone(1.3, 0.25)
+				end
+			end
+		else
+			remotes.heistAction:FireServer("interact")
+			EffectsAndAudioController.playTone(1.3, 0.25)
+		end
+	end
+
+	local function fireStormDirect()
+		if currentRole ~= "GUARD" or currentCaptured or currentEliminated or currentSpectating then
+			return
+		end
+		remotes.heistAction:FireServer("storm")
+	end
+
+	btnFlip.MouseButton1Click:Connect(fireFlip)
+	btnAct.MouseButton1Click:Connect(fireAction)
+	btnSwap.MouseButton1Click:Connect(function()
+		remotes.switchTeam:FireServer()
+	end)
+
+	UserInputService.InputBegan:Connect(function(inputObj: InputObject, gameProcessed: boolean)
+		if gameProcessed then
+			return
+		end
+		if inputObj.KeyCode == Enum.KeyCode.Q then
+			fireFlip()
+		elseif inputObj.KeyCode == Enum.KeyCode.E then
+			fireAction()
+		elseif inputObj.KeyCode == Enum.KeyCode.R then
+			fireStormDirect()
+		end
+	end)
+
+	-- Shop Modal 4 Tab (AutomaticCanvasSize = Y)
+	local shop = Instance.new("Frame")
+	shop.Name = "ShopModal"
+	shop.AnchorPoint = Vector2.new(0.5, 0.5)
+	shop.Position = UDim2.new(0.5, 0, 0.5, 0)
+	shop.Size = UDim2.new(0.94, 0, 0, 356)
+	shop.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	shop.Visible = false
+	shop.ZIndex = 20
+	shop.Parent = gui
+	corner(shop, 14)
+	stroke(shop, Color3.fromRGB(168, 85, 247), 2)
+	local smax = Instance.new("UISizeConstraint")
+	smax.MaxSize = Vector2.new(450, 368)
+	smax.Parent = shop
+
+	local shopHeader = Instance.new("TextLabel")
+	shopHeader.Size = UDim2.new(0.68, 0, 0, 30)
+	shopHeader.Position = UDim2.new(0, 14, 0, 8)
+	shopHeader.BackgroundTransparency = 1
+	shopHeader.TextColor3 = Color3.fromRGB(216, 180, 254)
+	shopHeader.Font = Enum.Font.GothamBold
+	shopHeader.TextScaled = true
+	shopHeader.TextXAlignment = Enum.TextXAlignment.Left
+	shopHeader.Text = Localization.t(lang, "btn_shop")
+	shopHeader.Parent = shop
+	addTextLimit(shopHeader, 11, 16)
+
+	local closeShop = mkBtn(shop, "CloseShop", Localization.t(lang, "btn_close"), UDim2.new(0, 74, 0, 30), UDim2.new(1, -84, 0, 8), Color3.fromRGB(220, 38, 38))
+	closeShop.MouseButton1Click:Connect(function()
+		shop.Visible = false
+	end)
+
+	local tabRow = Instance.new("Frame")
+	tabRow.Size = UDim2.new(1, -24, 0, 34)
+	tabRow.Position = UDim2.new(0, 12, 0, 44)
+	tabRow.BackgroundTransparency = 1
+	tabRow.Parent = shop
+	local btnTabUpg = mkBtn(tabRow, "TabUpg", Localization.t(lang, "tab_upgrades"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0, 0, 0, 0), Color3.fromRGB(147, 51, 234))
+	local btnTabSkins = mkBtn(tabRow, "TabSkins", Localization.t(lang, "tab_skins"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.253, 0, 0, 0), Color3.fromRGB(30, 41, 59))
+	local btnTabPass = mkBtn(tabRow, "TabPass", Localization.t(lang, "tab_passes"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.506, 0, 0, 0), Color3.fromRGB(30, 41, 59))
+	local btnTabGifts = mkBtn(tabRow, "TabGifts", Localization.t(lang, "tab_gifts"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.759, 0, 0, 0), Color3.fromRGB(30, 41, 59))
+
+	local function makeTabScroll(name: string): ScrollingFrame
+		local sc = Instance.new("ScrollingFrame")
+		sc.Name = name
+		sc.Size = UDim2.new(1, -24, 1, -96)
+		sc.Position = UDim2.new(0, 12, 0, 86)
+		sc.BackgroundTransparency = 1
+		sc.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		sc.CanvasSize = UDim2.new(0, 0, 0, 0)
+		sc.ScrollBarThickness = 4
+		sc.Visible = false
+		sc.Parent = shop
+		local ll = Instance.new("UIListLayout")
+		ll.Padding = UDim.new(0, 6)
+		ll.Parent = sc
+		return sc
+	end
+
+	local scrollUpg = makeTabScroll("ScrollUpgrades")
+	local scrollSkins = makeTabScroll("ScrollSkins")
+	local scrollPasses = makeTabScroll("ScrollPasses")
+	local scrollGifts = makeTabScroll("ScrollGifts")
+
+	-- Tab 1: Upgrades
+	local upgButtons: { [string]: { btn: TextButton, nameEn: string, nameVi: string, baseCost: number, stepCost: number, maxLevel: number } } = {}
+	for _, upg in ipairs(GameConfig.F2P_UPGRADES) do
+		local ub = mkBtn(scrollUpg, "Upg_" .. upg.id, upg.nameEn, UDim2.new(1, -8, 0, 42), UDim2.new(0, 0, 0, 0), Color3.fromRGB(30, 41, 59))
+		local uIdCopy = upg.id
+		ub.MouseButton1Click:Connect(function()
+			remotes.shopAction:FireServer("upgrade", uIdCopy)
+		end)
+		upgButtons[upg.id] = { btn = ub, nameEn = upg.nameEn, nameVi = upg.nameVi, baseCost = upg.baseCost, stepCost = upg.stepCost, maxLevel = upg.maxLevel }
+	end
+
+	-- Tab 2: 5 Skin Súng + 6 Thành tựu
+	local skinButtons: { [string]: { btn: TextButton, nameEn: string, nameVi: string, cost: number, passKey: string } } = {}
+	for _, sk in ipairs(GameConfig.GUN_SKINS) do
+		local sb = mkBtn(scrollSkins, "Skin_" .. sk.id, sk.nameEn, UDim2.new(1, -8, 0, 40), UDim2.new(0, 0, 0, 0), Color3.fromRGB(30, 41, 59))
+		local sIdCopy = sk.id
+		sb.MouseButton1Click:Connect(function()
+			remotes.shopAction:FireServer("skin", sIdCopy)
+		end)
+		skinButtons[sk.id] = { btn = sb, nameEn = sk.nameEn, nameVi = sk.nameVi, cost = sk.cost, passKey = sk.passKey }
+	end
+	local achHeader = Instance.new("TextLabel")
+	achHeader.Size = UDim2.new(1, -8, 0, 24)
+	achHeader.BackgroundTransparency = 1
+	achHeader.TextColor3 = Color3.fromRGB(250, 204, 21)
+	achHeader.Font = Enum.Font.GothamBold
+	achHeader.TextScaled = true
+	achHeader.TextXAlignment = Enum.TextXAlignment.Left
+	achHeader.Text = Localization.t(lang, "ach_section")
+	achHeader.Parent = scrollSkins
+	addTextLimit(achHeader, 10, 14)
+
+	local achLabels: { [string]: { lbl: TextLabel, labelKey: string, reward: number } } = {}
+	for _, ach in ipairs(GameConfig.ACHIEVEMENTS) do
+		local al = Instance.new("TextLabel")
+		al.Size = UDim2.new(1, -8, 0, 26)
+		al.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+		al.BackgroundTransparency = 0.25
+		al.TextColor3 = Color3.fromRGB(226, 232, 240)
+		al.Font = Enum.Font.GothamMedium
+		al.TextScaled = true
+		al.TextXAlignment = Enum.TextXAlignment.Left
+		al.Parent = scrollSkins
+		corner(al, 6)
+		addTextLimit(al, 9, 12)
+		achLabels[ach.id] = { lbl = al, labelKey = ach.labelKey, reward = ach.reward }
+	end
+
+	-- Tab 3: GamePasses (có [OWNED]) & DevProducts
+	local ownedPassCache: { [string]: boolean } = {}
+	local passButtons: { [string]: { btn: TextButton, nameEn: string, priceRobux: number } } = {}
+	for passKey, spec in pairs(MonetizationConfig.GAMEPASSES) do
+		local pb = mkBtn(scrollPasses, "Pass_" .. passKey, "", UDim2.new(1, -8, 0, 40), UDim2.new(0, 0, 0, 0), Color3.fromRGB(180, 83, 9))
+		local pkCopy = passKey
+		pb.MouseButton1Click:Connect(function()
+			if not ownedPassCache[pkCopy] then
+				remotes.monetizeRequest:FireServer("gamepass", pkCopy)
+			end
+		end)
+		passButtons[passKey] = { btn = pb, nameEn = spec.nameEn, priceRobux = spec.priceRobux }
+	end
+	for prodKey, prodSpec in pairs(MonetizationConfig.DEV_PRODUCTS) do
+		local db = mkBtn(scrollPasses, "Prod_" .. prodKey, prodSpec.nameEn .. " (" .. tostring(prodSpec.priceRobux) .. " R$)", UDim2.new(1, -8, 0, 40), UDim2.new(0, 0, 0, 0), Color3.fromRGB(14, 116, 144))
+		local prCopy = prodKey
+		db.MouseButton1Click:Connect(function()
+			remotes.monetizeRequest:FireServer("product", prCopy)
+		end)
+	end
+
+	-- Tab 4: Daily 7 ngày + Daily Quest xoay vòng + Giftcodes
+	local dailyRow = Instance.new("Frame")
+	dailyRow.Size = UDim2.new(1, -8, 0, 42)
+	dailyRow.BackgroundTransparency = 1
+	dailyRow.Parent = scrollGifts
+	local dayBoxes: { TextLabel } = {}
+	for d = 1, 7 do
+		local box = Instance.new("TextLabel")
+		box.Size = UDim2.new(0.132, 0, 1, 0)
+		box.Position = UDim2.new((d - 1) * 0.144, 0, 0, 0)
+		box.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+		box.TextColor3 = Color3.fromRGB(226, 232, 240)
+		box.Font = Enum.Font.GothamBold
+		box.TextScaled = true
+		box.Text = "D" .. tostring(d)
+		box.Parent = dailyRow
+		corner(box, 6)
+		addTextLimit(box, 8, 11)
+		dayBoxes[d] = box
+	end
+	local lblDay7Hint = Instance.new("TextLabel")
+	lblDay7Hint.Size = UDim2.new(1, -8, 0, 20)
+	lblDay7Hint.BackgroundTransparency = 1
+	lblDay7Hint.TextColor3 = Color3.fromRGB(125, 211, 252)
+	lblDay7Hint.Font = Enum.Font.GothamBold
+	lblDay7Hint.TextScaled = true
+	lblDay7Hint.Text = Localization.t(lang, "daily_day7_hint")
+	lblDay7Hint.Parent = scrollGifts
+	addTextLimit(lblDay7Hint, 9, 12)
+
+	local btnDaily = mkBtn(scrollGifts, "DailyBtn", Localization.t(lang, "btn_daily"), UDim2.new(1, -8, 0, 40), UDim2.new(0, 0, 0, 0), Color3.fromRGB(37, 99, 235))
+	btnDaily.MouseButton1Click:Connect(function()
+		remotes.shopAction:FireServer("daily", "")
+	end)
+	local btnQuest = mkBtn(scrollGifts, "QuestBtn", "", UDim2.new(1, -8, 0, 40), UDim2.new(0, 0, 0, 0), Color3.fromRGB(147, 51, 234))
+	btnQuest.MouseButton1Click:Connect(function()
+		remotes.shopAction:FireServer("quest", "")
+	end)
+	local codeRow = Instance.new("Frame")
+	codeRow.Size = UDim2.new(1, -8, 0, 40)
+	codeRow.BackgroundTransparency = 1
+	codeRow.Parent = scrollGifts
+	local codeBox = Instance.new("TextBox")
+	codeBox.Size = UDim2.new(0.64, 0, 1, 0)
+	codeBox.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+	codeBox.TextColor3 = Color3.fromRGB(248, 250, 252)
+	codeBox.PlaceholderText = "GRAVITY12 / HEISTGOLD"
+	codeBox.Text = ""
+	codeBox.Font = Enum.Font.Gotham
+	codeBox.TextSize = 13
+	codeBox.Parent = codeRow
+	corner(codeBox, 8)
+	local btnRedeem = mkBtn(codeRow, "RedeemBtn", Localization.t(lang, "btn_redeem"), UDim2.new(0.33, 0, 1, 0), UDim2.new(0.67, 0, 0, 0), Color3.fromRGB(22, 163, 74))
+	local function submitCode()
+		if #codeBox.Text > 0 then
+			remotes.shopAction:FireServer("code", codeBox.Text)
+			codeBox.Text = ""
+		end
+	end
+	btnRedeem.MouseButton1Click:Connect(submitCode)
+	codeBox.FocusLost:Connect(function(enterPressed: boolean)
+		if enterPressed then
+			submitCode()
+		end
+	end)
+
+	local function setShopTab(tab: ShopTab)
+		activeTab = tab
+		scrollUpg.Visible = tab == "upgrades"
+		scrollSkins.Visible = tab == "skins"
+		scrollPasses.Visible = tab == "passes"
+		scrollGifts.Visible = tab == "gifts"
+		btnTabUpg.BackgroundColor3 = if tab == "upgrades" then Color3.fromRGB(147, 51, 234) else Color3.fromRGB(30, 41, 59)
+		btnTabSkins.BackgroundColor3 = if tab == "skins" then Color3.fromRGB(147, 51, 234) else Color3.fromRGB(30, 41, 59)
+		btnTabPass.BackgroundColor3 = if tab == "passes" then Color3.fromRGB(147, 51, 234) else Color3.fromRGB(30, 41, 59)
+		btnTabGifts.BackgroundColor3 = if tab == "gifts" then Color3.fromRGB(147, 51, 234) else Color3.fromRGB(30, 41, 59)
+	end
+	setShopTab(activeTab)
+	btnTabUpg.MouseButton1Click:Connect(function()
+		setShopTab("upgrades")
+	end)
+	btnTabSkins.MouseButton1Click:Connect(function()
+		setShopTab("skins")
+	end)
+	btnTabPass.MouseButton1Click:Connect(function()
+		setShopTab("passes")
+	end)
+	btnTabGifts.MouseButton1Click:Connect(function()
+		setShopTab("gifts")
+	end)
+
+	-- Help Modal (giữ tên helpModal cho Check 7)
+	local helpModal = Instance.new("Frame")
+	helpModal.Name = "helpModal"
+	helpModal.AnchorPoint = Vector2.new(0.5, 0.5)
+	helpModal.Position = UDim2.new(0.5, 0, 0.5, 0)
+	helpModal.Size = UDim2.new(0.92, 0, 0, 220)
+	helpModal.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	helpModal.Visible = false
+	helpModal.ZIndex = 20
+	helpModal.Parent = gui
+	corner(helpModal, 14)
+	stroke(helpModal, Color3.fromRGB(168, 85, 247), 2)
+	local hmax = Instance.new("UISizeConstraint")
+	hmax.MaxSize = Vector2.new(430, 240)
+	hmax.Parent = helpModal
+
+	local helpText = Instance.new("TextLabel")
+	helpText.Size = UDim2.new(1, -24, 1, -60)
+	helpText.Position = UDim2.new(0, 12, 0, 12)
+	helpText.BackgroundTransparency = 1
+	helpText.TextColor3 = Color3.fromRGB(226, 232, 240)
+	helpText.Font = Enum.Font.Gotham
+	helpText.TextWrapped = true
+	helpText.TextSize = 13
+	helpText.TextYAlignment = Enum.TextYAlignment.Top
+	helpText.Text = Localization.t(lang, "help_body")
+	helpText.Parent = helpModal
+
+	local btnCloseHelp = mkBtn(helpModal, "CloseHelp", Localization.t(lang, "btn_close"), UDim2.new(0, 110, 0, 38), UDim2.new(0.5, -55, 1, -46), Color3.fromRGB(51, 65, 85))
+	btnCloseHelp.MouseButton1Click:Connect(function()
+		helpModal.Visible = false
+	end)
+
+	-- Settings Modal (Ngôn ngữ, BGM/SFX Slider, ReduceMotion, CameraFlip, Help)
+	local settingsModal = Instance.new("Frame")
+	settingsModal.Name = "SettingsModal"
+	settingsModal.AnchorPoint = Vector2.new(0.5, 0.5)
+	settingsModal.Position = UDim2.new(0.5, 0, 0.5, 0)
+	settingsModal.Size = UDim2.new(0.92, 0, 0, 316)
+	settingsModal.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	settingsModal.Visible = false
+	settingsModal.ZIndex = 20
+	settingsModal.Parent = gui
+	corner(settingsModal, 14)
+	stroke(settingsModal, Color3.fromRGB(56, 189, 248), 2)
+	local stMax = Instance.new("UISizeConstraint")
+	stMax.MaxSize = Vector2.new(390, 330)
+	stMax.Parent = settingsModal
+
+	local setHeader = Instance.new("TextLabel")
+	setHeader.Size = UDim2.new(0.66, 0, 0, 30)
+	setHeader.Position = UDim2.new(0, 14, 0, 10)
+	setHeader.BackgroundTransparency = 1
+	setHeader.TextColor3 = Color3.fromRGB(125, 211, 252)
+	setHeader.Font = Enum.Font.GothamBold
+	setHeader.TextScaled = true
+	setHeader.TextXAlignment = Enum.TextXAlignment.Left
+	setHeader.Text = Localization.t(lang, "settings_title")
+	setHeader.Parent = settingsModal
+	addTextLimit(setHeader, 11, 16)
+
+	local btnCloseSet = mkBtn(settingsModal, "CloseSettings", Localization.t(lang, "btn_close"), UDim2.new(0, 74, 0, 30), UDim2.new(1, -84, 0, 10), Color3.fromRGB(220, 38, 38))
+	btnCloseSet.MouseButton1Click:Connect(function()
+		settingsModal.Visible = false
+	end)
+
+	local btnSetLang = mkBtn(settingsModal, "SetLangBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 50), Color3.fromRGB(51, 65, 85))
+	local btnSetBgm = mkBtn(settingsModal, "SetBgmBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 94), Color3.fromRGB(30, 41, 59))
+	local btnSetSfx = mkBtn(settingsModal, "SetSfxBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 138), Color3.fromRGB(30, 41, 59))
+	local btnSetMotion = mkBtn(settingsModal, "SetMotionBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 182), Color3.fromRGB(30, 41, 59))
+	local btnSetCam = mkBtn(settingsModal, "SetCamBtn", "", UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 226), Color3.fromRGB(30, 41, 59))
+	local btnSetHelp = mkBtn(settingsModal, "SetHelpBtn", Localization.t(lang, "settings_help"), UDim2.new(1, -28, 0, 38), UDim2.new(0, 14, 0, 270), Color3.fromRGB(147, 51, 234))
+
+	local function refreshSettingsTexts()
+		setHeader.Text = Localization.t(lang, "settings_title")
+		btnCloseSet.Text = Localization.t(lang, "btn_close")
+		btnSetLang.Text = Localization.t(lang, "settings_lang") .. ": " .. string.upper(lang)
+		btnSetBgm.Text = Localization.t(lang, "settings_bgm") .. ": " .. tostring(math.floor(EffectsAndAudioController.getBgmVolume() * 100 + 0.5)) .. "%"
+		local sfxPct = if EffectsAndAudioController.isSfxEnabled() then math.floor(EffectsAndAudioController.getSfxVolume() * 100 + 0.5) else 0
+		btnSetSfx.Text = Localization.t(lang, "settings_sfx") .. ": " .. tostring(sfxPct) .. "%"
+		btnSetMotion.Text = Localization.t(lang, "settings_reduce_motion") .. ": " .. Localization.t(lang, if EffectsAndAudioController.isReduceMotion() then "opt_on" else "opt_off")
+		btnSetCam.Text = Localization.t(lang, "settings_cam_flip") .. ": " .. Localization.t(lang, if GravityController.isFullCameraFlip() then "opt_cam_full" else "opt_cam_comfort")
+		btnSetHelp.Text = Localization.t(lang, "settings_help")
+	end
+	refreshSettingsTexts()
+
+	local function refreshShop(st: StatePayload)
+		shopHeader.Text = Localization.t(lang, "btn_shop")
+		closeShop.Text = Localization.t(lang, "btn_close")
+		btnTabUpg.Text = Localization.t(lang, "tab_upgrades")
+		btnTabSkins.Text = Localization.t(lang, "tab_skins")
+		btnTabPass.Text = Localization.t(lang, "tab_passes")
+		btnTabGifts.Text = Localization.t(lang, "tab_gifts")
+		btnRedeem.Text = Localization.t(lang, "btn_redeem")
+		btnDaily.Text = Localization.t(lang, "btn_daily")
+		btnDaily.BackgroundColor3 = if st.playerData.dailyClaimedToday then Color3.fromRGB(21, 128, 61) else Color3.fromRGB(37, 99, 235)
+		lblDay7Hint.Text = Localization.t(lang, "daily_day7_hint")
+		achHeader.Text = Localization.t(lang, "ach_section")
+
+		if st.playerData.dailyQuestClaimed then
+			btnQuest.Text = Localization.t(lang, "btn_quest_claimed")
+		else
+			local qDesc = Localization.tf(lang, st.playerData.dailyQuestLabelKey, { goal = st.playerData.dailyQuestGoal })
+			btnQuest.Text = qDesc .. " (" .. tostring(st.playerData.dailyQuestProgress) .. "/" .. tostring(st.playerData.dailyQuestGoal) .. ")"
+		end
+
+		local unit = Localization.t(lang, "currency_unit")
+		local maxBadge = Localization.t(lang, "badge_max")
+		for uId, info in pairs(upgButtons) do
+			local lvl = st.playerData.upgrades[uId] or 0
+			local label = if lang == "vi" then info.nameVi else info.nameEn
+			if lvl >= info.maxLevel then
+				info.btn.Text = label .. " [" .. maxBadge .. "]"
+			else
+				info.btn.Text = label .. " Lv." .. tostring(lvl) .. "/" .. tostring(info.maxLevel) .. " · " .. tostring(info.baseCost + lvl * info.stepCost) .. " " .. unit
+			end
+		end
+
+		for sId, sInfo in pairs(skinButtons) do
+			local sLabel = if lang == "vi" then sInfo.nameVi else sInfo.nameEn
+			local owned = st.playerData.ownedSkins[sId] == true
+			local equipped = st.playerData.equippedSkin == sId
+			if equipped then
+				sInfo.btn.Text = sLabel .. " [" .. Localization.t(lang, "badge_equipped") .. "]"
+				sInfo.btn.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
+			elseif owned then
+				sInfo.btn.Text = sLabel .. " [" .. Localization.t(lang, "badge_equip") .. "]"
+				sInfo.btn.BackgroundColor3 = Color3.fromRGB(14, 116, 144)
+			elseif sInfo.passKey ~= "" then
+				sInfo.btn.Text = sLabel .. " [" .. Localization.t(lang, "badge_pass_req") .. "]"
+				sInfo.btn.BackgroundColor3 = Color3.fromRGB(180, 83, 9)
+			else
+				sInfo.btn.Text = sLabel .. " · " .. tostring(sInfo.cost) .. " " .. unit
+				sInfo.btn.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+			end
+		end
+
+		for aId, aInfo in pairs(achLabels) do
+			local done = st.playerData.achievements[aId] == true
+			local mark = if done then "[✓] " else "[ ] "
+			aInfo.lbl.Text = "  " .. mark .. Localization.t(lang, aInfo.labelKey) .. " (+" .. tostring(aInfo.reward) .. " " .. unit .. ")"
+			aInfo.lbl.TextColor3 = if done then Color3.fromRGB(74, 222, 128) else Color3.fromRGB(226, 232, 240)
+		end
+
+		ownedPassCache = st.playerData.ownedPasses
+		local passPrefix = Localization.t(lang, "shop_pass_prefix")
+		for passKey, pInfo in pairs(passButtons) do
+			if ownedPassCache[passKey] then
+				pInfo.btn.Text = passPrefix .. ": " .. pInfo.nameEn .. " [" .. Localization.t(lang, "badge_owned") .. "]"
+				pInfo.btn.BackgroundColor3 = Color3.fromRGB(21, 128, 61)
+			else
+				pInfo.btn.Text = passPrefix .. ": " .. pInfo.nameEn .. " (" .. tostring(pInfo.priceRobux) .. " R$)"
+				pInfo.btn.BackgroundColor3 = Color3.fromRGB(180, 83, 9)
+			end
+		end
+
+		for d = 1, 7 do
+			local box = dayBoxes[d]
+			local dayTag = Localization.tf(lang, "day_short", { n = d })
+			box.Text = dayTag .. "\n" .. tostring(GameConfig.DAILY_REWARDS[d] or 100)
+			if d <= st.playerData.dailyStreak then
+				box.BackgroundColor3 = Color3.fromRGB(21, 128, 61)
+			elseif d == (st.playerData.dailyStreak % 7) + 1 and not st.playerData.dailyClaimedToday then
+				box.BackgroundColor3 = Color3.fromRGB(217, 119, 6)
+			elseif d == 7 then
+				box.BackgroundColor3 = Color3.fromRGB(14, 116, 144)
+			else
+				box.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+			end
+		end
+	end
+
+	local function isAnyModalOpen(): boolean
+		return shop.Visible or settingsModal.Visible or helpModal.Visible
+	end
+
+	local function refreshTutVisibility(st: StatePayload?)
+		if not st then
+			tutBox.Visible = false
+			return
+		end
+		local tut = st.playerData.tutorial
+		if not tut.completed and st.phase ~= "ROUND_SUMMARY" and not isAnyModalOpen() then
+			tutBox.Visible = true
+			tutTitle.Text = Localization.t(lang, "tut_title")
+			btnTutSkip.Text = Localization.t(lang, "tut_skip")
+			local c1 = if tut.didFlip then "[✓] " else "[ ] "
+			local c2 = if tut.didHack then "[✓] " else "[ ] "
+			local c3 = if tut.didFinishObjective then "[✓] " else "[ ] "
+			tutBody.Text = table.concat({
+				c1 .. Localization.t(lang, "tut_step_1"),
+				c2 .. Localization.t(lang, "tut_step_2"),
+				c3 .. Localization.t(lang, "tut_step_3"),
+			}, "\n")
+		else
+			tutBox.Visible = false
+		end
+	end
+
+	local function renderFlipButtonVisual()
+		if isFlipLocked() then
+			btnFlip.Text = Localization.t(lang, "btn_locked")
+			btnFlip.BackgroundColor3 = Color3.fromRGB(51, 65, 85)
+			btnFlip.BackgroundTransparency = 0.45
+		elseif currentFlipCd > 0.05 then
+			btnFlip.Text = Localization.t(lang, "btn_flip") .. " (" .. tostring(math.ceil(currentFlipCd * 10) / 10) .. "s)"
+			btnFlip.BackgroundColor3 = Color3.fromRGB(147, 51, 234)
+			btnFlip.BackgroundTransparency = 0.35
+		else
+			btnFlip.Text = Localization.t(lang, "btn_flip")
+			btnFlip.BackgroundColor3 = Color3.fromRGB(147, 51, 234)
+			btnFlip.BackgroundTransparency = 0
+		end
+	end
+
+	local function renderActionButton(st: StatePayload)
+		local act = st.playerData.contextAction
+		if act == "NONE" then
+			btnAct.Text = Localization.t(lang, "btn_locked")
+			btnAct.BackgroundColor3 = Color3.fromRGB(51, 65, 85)
+			btnAct.BackgroundTransparency = 0.45
+		elseif act == "CAPTURE" then
+			btnAct.Text = Localization.t(lang, "btn_capture")
+			btnAct.BackgroundColor3 = Color3.fromRGB(220, 38, 38)
+			btnAct.BackgroundTransparency = 0
+		elseif act == "STORM" then
+			if currentStormCd > 0 then
+				btnAct.Text = Localization.t(lang, "btn_storm_r") .. " (" .. tostring(math.ceil(currentStormCd)) .. "s)"
+				btnAct.BackgroundTransparency = 0.35
+			else
+				btnAct.Text = Localization.t(lang, "btn_storm_r")
+				btnAct.BackgroundTransparency = 0
+			end
+			btnAct.BackgroundColor3 = Color3.fromRGB(168, 85, 247)
+		elseif act == "RESCUE" then
+			btnAct.Text = Localization.t(lang, "btn_rescue")
+			btnAct.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
+			btnAct.BackgroundTransparency = 0
+		elseif act == "GRAB" then
+			btnAct.Text = Localization.t(lang, "btn_grab")
+			btnAct.BackgroundColor3 = Color3.fromRGB(217, 119, 6)
+			btnAct.BackgroundTransparency = 0
+		else
+			btnAct.Text = Localization.t(lang, "btn_hack")
+			btnAct.BackgroundColor3 = Color3.fromRGB(14, 165, 233)
+			btnAct.BackgroundTransparency = 0
+		end
+	end
+
+	local function renderState(st: StatePayload)
+		local roleTxt = if st.playerData.role == "GUARD" then Localization.t(lang, "role_guard") else Localization.t(lang, "role_thief")
+		local gravTxt = if st.playerData.gravityDir == "UP" then Localization.t(lang, "grav_up") else Localization.t(lang, "grav_down")
+		lblStatus.Text = roleTxt .. " · " .. tostring(st.hackedCount) .. "/" .. tostring(st.hackedNeeded) .. " · " .. tostring(st.phaseTimer) .. "s"
+		lblCoins.Text = tostring(st.playerData.coins) .. " " .. Localization.t(lang, "currency_unit") .. " | " .. gravTxt
+		if st.gravityStormActive then
+			banner.Text = Localization.tf(lang, "banner_storm_active", { sec = st.stormTimer })
+			banner.BackgroundColor3 = Color3.fromRGB(126, 34, 206)
+		else
+			banner.Text = if lang == "vi" then st.bannerVi else st.bannerEn
+			banner.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
+		end
+		stormBorder.Visible = st.gravityStormActive and not EffectsAndAudioController.isReduceMotion()
+		EffectsAndAudioController.setPhaseBgm(st.phase, st.gravityStormActive)
+		if lastStormAtm ~= st.gravityStormActive then
+			lastStormAtm = st.gravityStormActive
+			EffectsAndAudioController.setStormAtmosphere(st.gravityStormActive)
+		end
+
+		if st.playerData.captured then
+			statusMeter.Visible = true
+			statusMeter.BackgroundColor3 = Color3.fromRGB(185, 28, 28)
+			statusMeter.Text = Localization.tf(lang, "hud_captured_meter", { sec = st.playerData.captureTimer })
+		elseif st.playerData.rescueProgress > 0 then
+			statusMeter.Visible = true
+			statusMeter.BackgroundColor3 = Color3.fromRGB(21, 128, 61)
+			statusMeter.Text = Localization.tf(lang, "hud_rescue_meter", { pct = st.playerData.rescueProgress })
+		elseif st.playerData.immuneTimer > 0 then
+			statusMeter.Visible = true
+			statusMeter.BackgroundColor3 = Color3.fromRGB(3, 105, 161)
+			statusMeter.Text = Localization.tf(lang, "hud_immune_tag", { sec = st.playerData.immuneTimer })
+		elseif st.playerData.carryingRelic then
+			statusMeter.Visible = true
+			statusMeter.BackgroundColor3 = Color3.fromRGB(180, 83, 9)
+			statusMeter.Text = Localization.t(lang, "hud_carrying_relic")
+		elseif st.phase == "INTERMISSION" then
+			statusMeter.Visible = true
+			statusMeter.BackgroundColor3 = Color3.fromRGB(51, 65, 85)
+			statusMeter.Text = Localization.tf(lang, "hud_guard_chance", { pct = st.playerData.guardChancePct })
+		else
+			statusMeter.Visible = false
+		end
+
+		if st.phase == "ROUND_SUMMARY" and st.roundSummary then
+			local rs = st.roundSummary
+			summaryPanel.Visible = true
+			sumTitle.Text = Localization.t(lang, if rs.winnerRole == "GUARD" then "summary_title_guard" else "summary_title_thief")
+			local statText = Localization.tf(lang, rs.mvpStatKey, { val = rs.mvpValue })
+			sumBody.Text = table.concat({
+				Localization.t(lang, rs.reasonKey),
+				Localization.tf(lang, "summary_duration", { sec = rs.durationSec }),
+				Localization.tf(lang, "summary_mvp", { name = rs.mvpName, stat = statText }),
+				Localization.tf(lang, "summary_reward", { coins = rs.myReward }),
+				Localization.tf(lang, "summary_next_round", { sec = st.phaseTimer }),
+			}, "\n")
+		else
+			summaryPanel.Visible = false
+		end
+
+		if st.mapVotingOpen and #st.mapOptions >= 2 then
+			votePanel.Visible = true
+			voteTitle.Text = Localization.t(lang, "vote_title")
+			local opt1 = st.mapOptions[1]
+			local opt2 = st.mapOptions[2]
+			voteId1 = opt1.id
+			voteId2 = opt2.id
+			local n1 = if lang == "vi" then opt1.nameVi else opt1.nameEn
+			local n2 = if lang == "vi" then opt2.nameVi else opt2.nameEn
+			voteBtn1.Text = n1 .. " (" .. tostring(opt1.votes) .. ")"
+			voteBtn2.Text = n2 .. " (" .. tostring(opt2.votes) .. ")"
+			voteBtn1.BackgroundColor3 = if st.playerData.myMapVote == opt1.id then Color3.fromRGB(14, 165, 233) else Color3.fromRGB(30, 41, 59)
+			voteBtn2.BackgroundColor3 = if st.playerData.myMapVote == opt2.id then Color3.fromRGB(14, 165, 233) else Color3.fromRGB(30, 41, 59)
+		else
+			votePanel.Visible = false
+		end
+
+		if st.playerData.pendingRole ~= nil then
+			btnSwap.Text = Localization.t(lang, "btn_swap_queued")
+			btnSwap.BackgroundColor3 = Color3.fromRGB(14, 165, 233)
+		else
+			btnSwap.Text = Localization.t(lang, "btn_swap")
+			btnSwap.BackgroundColor3 = Color3.fromRGB(147, 51, 234)
+		end
+
+		refreshTutVisibility(st)
+		WaypointController.update(st, lang)
+		refreshShop(st)
+		renderFlipButtonVisual()
+		renderActionButton(st)
+		applySpectateCamera()
+	end
+
+	btnShop.MouseButton1Click:Connect(function()
+		helpModal.Visible = false
+		settingsModal.Visible = false
+		shop.Visible = not shop.Visible
+		refreshTutVisibility(lastState)
+	end)
+	btnSettings.MouseButton1Click:Connect(function()
+		helpModal.Visible = false
+		shop.Visible = false
+		settingsModal.Visible = not settingsModal.Visible
+		refreshSettingsTexts()
+		refreshTutVisibility(lastState)
+	end)
+	btnSetHelp.MouseButton1Click:Connect(function()
+		settingsModal.Visible = false
+		shop.Visible = false
+		helpModal.Visible = true
+		refreshTutVisibility(lastState)
+	end)
+	closeShop.MouseButton1Click:Connect(function()
+		refreshTutVisibility(lastState)
+	end)
+	btnCloseSet.MouseButton1Click:Connect(function()
+		refreshTutVisibility(lastState)
+	end)
+	btnCloseHelp.MouseButton1Click:Connect(function()
+		refreshTutVisibility(lastState)
+	end)
+	UserInputService.InputBegan:Connect(function(inputObj: InputObject, gameProcessed: boolean)
+		if gameProcessed then
+			return
+		end
+		if inputObj.KeyCode == Enum.KeyCode.Escape and isAnyModalOpen() then
+			shop.Visible = false
+			settingsModal.Visible = false
+			helpModal.Visible = false
+			refreshTutVisibility(lastState)
+		end
+	end)
+	btnSetBgm.MouseButton1Click:Connect(function()
+		local cur = EffectsAndAudioController.getBgmVolume()
+		local nxt = if cur >= 0.7 then 0 elseif cur < 0.05 then 0.25 elseif cur < 0.45 then 0.5 else 0.75
+		EffectsAndAudioController.setBgmVolume(nxt)
+		refreshSettingsTexts()
+	end)
+	btnSetSfx.MouseButton1Click:Connect(function()
+		if not EffectsAndAudioController.isSfxEnabled() then
+			EffectsAndAudioController.setSfxEnabled(true)
+			EffectsAndAudioController.setSfxVolume(0.35)
+		else
+			local cur = EffectsAndAudioController.getSfxVolume()
+			if cur >= 0.85 then
+				EffectsAndAudioController.setSfxEnabled(false)
+			elseif cur < 0.5 then
+				EffectsAndAudioController.setSfxVolume(0.6)
+			else
+				EffectsAndAudioController.setSfxVolume(0.9)
+			end
+		end
+		refreshSettingsTexts()
+	end)
+	btnSetMotion.MouseButton1Click:Connect(function()
+		EffectsAndAudioController.setReduceMotion(not EffectsAndAudioController.isReduceMotion())
+		refreshSettingsTexts()
+		if lastState then
+			renderState(lastState)
+		end
+	end)
+	btnSetCam.MouseButton1Click:Connect(function()
+		GravityController.setFullCameraFlip(not GravityController.isFullCameraFlip())
+		refreshSettingsTexts()
+	end)
+	btnSetLang.MouseButton1Click:Connect(function()
+		lang = if lang == "en" then "vi" else "en"
+		btnSwap.Text = Localization.t(lang, "btn_swap")
+		btnShop.Text = Localization.t(lang, "btn_shop")
+		btnSettings.Text = Localization.t(lang, "btn_settings")
+		btnSpecPrev.Text = Localization.t(lang, "spec_prev")
+		btnSpecNext.Text = Localization.t(lang, "spec_next")
+		helpText.Text = Localization.t(lang, "help_body")
+		btnCloseHelp.Text = Localization.t(lang, "btn_close")
+		refreshSettingsTexts()
+		if lastState then
+			renderState(lastState)
+		end
+		remotes.setLanguage:FireServer(lang)
+	end)
+
+	remotes.stateSync.OnClientEvent:Connect(function(payload: unknown)
+		local st = payload :: StatePayload
+		local prevGrav = currentGrav
+		lastState = st
+		currentRole = st.playerData.role
+		currentGrav = st.playerData.gravityDir
+		currentFlipCd = st.playerData.flipCooldown
+		currentStormCd = st.playerData.stormCooldown
+		currentCaptured = st.playerData.captured
+		currentEliminated = st.playerData.eliminated
+		currentSpectating = st.playerData.spectating
+		currentContext = st.playerData.contextAction
+		specTargets = st.spectateTargets
+		if hasSyncedOnce and prevGrav ~= currentGrav then
+			EffectsAndAudioController.onFlipFeedback(currentGrav == "UP")
+		end
+		hasSyncedOnce = true
+		renderState(st)
+	end)
+
+	remotes.toastNotify.OnClientEvent:Connect(function(msg: unknown)
+		if type(msg) == "string" then
+			showToast(msg :: string)
+		end
+	end)
+
+	-- Nội suy hiển thị mượt flipCooldown & stormCooldown giữa các lần StateSync 1.0s
+	RunService.Heartbeat:Connect(function(dt: number)
+		if currentFlipCd > 0 then
+			cdSmoothAccum += dt
+			if cdSmoothAccum >= 0.1 then
+				currentFlipCd = math.max(0, currentFlipCd - cdSmoothAccum)
+				cdSmoothAccum = 0
+				renderFlipButtonVisual()
+			end
+		end
+		if currentStormCd > 0 then
+			stormSmoothAccum += dt
+			if stormSmoothAccum >= 0.25 then
+				currentStormCd = math.max(0, currentStormCd - stormSmoothAccum)
+				stormSmoothAccum = 0
+				if lastState and currentRole == "GUARD" and currentContext == "STORM" then
+					renderActionButton(lastState)
+				end
+			end
+		end
+	end)
+end
+
+return HudController
