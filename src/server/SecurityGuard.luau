@@ -13,7 +13,7 @@ function SecurityGuard.isSafeShortString(val: unknown, maxLen: number): boolean
 		return false
 	end
 	local s = val :: string
-	return #s > 0 and #s <= maxLen
+	return #s > 0 and #s <= maxLen and string.find(s, "[%c]") == nil
 end
 
 function SecurityGuard.isFiniteNumber(val: unknown, minVal: number, maxVal: number): boolean
@@ -53,8 +53,8 @@ function SecurityGuard.checkRateLimit(player: Player, channel: string, minCd: nu
 			wp += 1
 		end
 	end
-	for cp = #log, wp, -1 do
-		log[cp] = nil
+	while #log >= wp do
+		table.remove(log)
 	end
 	if #log >= maxPerSec then
 		return false

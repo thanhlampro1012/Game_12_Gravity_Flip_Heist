@@ -182,6 +182,20 @@ def main() -> None:
         assert not args.release, "RELEASE GATE BLOCKED: rojo not found in PATH"
         print("[WARN] 10/10 Rojo not found in PATH (skipped)")
 
+    lsp = env.get("LUAU_LSP_BIN")
+    if not (lsp and Path(lsp).exists()):
+        lsp = shutil.which("luau-lsp", path=env["PATH"])
+    defs = env.get("LUAU_DEFS")
+    if lsp and defs and Path(defs).exists():
+        r = subprocess.run([lsp, "analyze", "--platform=roblox", f"--definitions={defs}", "--sourcemap=sourcemap.json", "src"],
+                           cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
+        out = (r.stdout or "") + (r.stderr or "")
+        errs = [ln for ln in out.splitlines() if re.search(r"TypeError|SyntaxError|DeprecatedApi|UnknownGlobal|Sourcemap parsing failed", ln)]
+        assert not errs, "luau-lsp errors:\n" + "\n".join(errs[:40])
+        print("[PASS] Extra: luau-lsp strict type check (0 lỗi, sourcemap chuẩn)")
+    else:
+        print("[SKIP] Extra: luau-lsp — chưa đặt LUAU_LSP_BIN/LUAU_DEFS")
+
     mon_cfg = (ROOT / "src/shared/MonetizationConfig.luau").read_text(encoding="utf-8")
     zero_assets = len(re.findall(r"assetId\s*=\s*0\b", mon_cfg))
     studio_free = "DEV_FREE_TEST_IN_STUDIO = true" in mon_cfg

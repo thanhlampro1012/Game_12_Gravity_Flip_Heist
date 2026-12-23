@@ -75,6 +75,8 @@ local syncAccum = 0.0
 local noiseAccum = 0.0
 local antiCheatAccum = 0.0
 local heliRotorBasePos: Vector3? = nil
+local heliRotorAngle = 0.0
+local losStaticIgnore: { Instance } = {}
 
 local playerRole: { [number]: TeamRole } = {}
 local pendingRolePref: { [number]: TeamRole } = {}
@@ -352,22 +354,27 @@ local function applyRescueShieldVisual(plr: Player)
 	end)
 end
 
+local function rebuildLosCache(folder: Folder?)
+	local out: { Instance } = {}
+	if folder then
+		for _, child in ipairs(folder:GetChildren()) do
+			if child:IsA("BasePart") and (not child.CanCollide or child:GetAttribute("Role") == "CaptureCageWall" or string.sub(child.Name, 1, 11) == "CaptureCage") then
+				table.insert(out, child)
+			end
+		end
+	end
+	losStaticIgnore = out
+end
+
 local function hasLineOfSight(fromPos: Vector3, toPos: Vector3, extraIgnore: { Instance }?): boolean
 	local diff = toPos - fromPos
 	if diff.Magnitude < 0.5 then
 		return true
 	end
-	local ignore: { Instance } = {}
+	local ignore: { Instance } = table.clone(losStaticIgnore)
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr.Character then
 			table.insert(ignore, plr.Character)
-		end
-	end
-	if mapRef then
-		for _, child in ipairs(mapRef:GetChildren()) do
-			if child:IsA("BasePart") and (not child.CanCollide or child:GetAttribute("Role") == "CaptureCageWall" or string.sub(child.Name, 1, 11) == "CaptureCage") then
-				table.insert(ignore, child)
-			end
 		end
 	end
 	if extraIgnore then
@@ -929,6 +936,8 @@ function HeistRoundService.init(mapFolder: Folder, remotes: RemotesBundle)
 	end
 	local rotor = mapFolder:FindFirstChild("HeliRotor")
 	heliRotorBasePos = if rotor and rotor:IsA("BasePart") then rotor.Position else nil
+	heliRotorAngle = 0.0
+	rebuildLosCache(mapFolder)
 	roundStartClock = os.clock()
 	resetTerminals()
 	LeaderboardService.init(mapFolder, activeMap)
@@ -1454,6 +1463,8 @@ local function startNewRound()
 		activeMap = newSpec
 		local rotor = newFolder:FindFirstChild("HeliRotor")
 		heliRotorBasePos = if rotor and rotor:IsA("BasePart") then rotor.Position else nil
+		heliRotorAngle = 0.0
+		rebuildLosCache(newFolder)
 		LeaderboardService.attachToMap(newFolder, newSpec)
 		for _, plr in ipairs(joined) do
 			local mName = if (playerLang[plr.UserId] or "en") == "vi" then newSpec.nameVi else newSpec.nameEn
@@ -1713,7 +1724,8 @@ function HeistRoundService.heartbeat(dt: number)
 		local rotor = mapRef:FindFirstChild("HeliRotor")
 		if rotor and rotor:IsA("BasePart") and heliRotorBasePos then
 			local rotorSpeed = if phase == "ESCAPE" then 14 else 4
-			rotor.CFrame = CFrame.new(heliRotorBasePos) * CFrame.Angles(0, clockTimeAccum * rotorSpeed, 0)
+			heliRotorAngle = (heliRotorAngle + dt * rotorSpeed) % (math.pi * 2)
+			rotor.CFrame = CFrame.new(heliRotorBasePos) * CFrame.Angles(0, heliRotorAngle, 0)
 		end
 
 		-- 5. Tượng Vàng kéo trôi theo dây cáp khi có người mang, hoặc xoay nhẹ bồng bềnh trên bệ
@@ -1788,7 +1800,7 @@ function HeistRoundService.heartbeat(dt: number)
 						activeMap.ceilingSurfaceY
 					)
 					if not okPos and safePos then
-						hrp.CFrame = CFrame.new(safePos)
+						hrp.CFrame = if playerGrav[uid] == "UP" then CFrame.new(safePos) * CFrame.Angles(0, 0, math.pi) else CFrame.new(safePos)
 						hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
 					end
 				end

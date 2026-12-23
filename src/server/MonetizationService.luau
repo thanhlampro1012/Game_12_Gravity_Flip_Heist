@@ -18,11 +18,16 @@ export type Hooks = {
 	notifyKey: (player: Player, key: string, vars: { [string]: string | number }?) -> (),
 	onPassUnlocked: ((player: Player, passKey: string) -> ())?,
 	onPassesPreloaded: ((player: Player, passKeys: { string }) -> ())?,
+	langOf: (player: Player) -> "en" | "vi",
 }
 
 local MonetizationService = {}
 local passCache: { [number]: { [string]: boolean } } = {}
 local hooksRef: Hooks? = nil
+
+local function label(h: Hooks, plr: Player, nameEn: string, nameVi: string): string
+	return if h.langOf(plr) == "vi" then nameVi else nameEn
+end
 
 function MonetizationService.init(hooks: Hooks)
 	hooksRef = hooks
@@ -38,10 +43,11 @@ function MonetizationService.init(hooks: Hooks)
 		for passKey, spec in pairs(MonetizationConfig.GAMEPASSES) do
 			if spec.assetId == passId and passId > 0 then
 				c[passKey] = true
-				if hooksRef then
-					hooksRef.notifyKey(plr, "toast_mon_unlocked", { name = spec.nameEn } :: Vars)
-					if hooksRef.onPassUnlocked then
-						hooksRef.onPassUnlocked(plr, passKey)
+				local h = hooksRef
+				if h then
+					h.notifyKey(plr, "toast_mon_unlocked", { name = label(h, plr, spec.nameEn, spec.nameVi) } :: Vars)
+					if h.onPassUnlocked then
+						h.onPassUnlocked(plr, passKey)
 					end
 				end
 			end
@@ -69,7 +75,7 @@ function MonetizationService.init(hooks: Hooks)
 				end
 				if not alreadyDone and plr.Parent then
 					h.receiptGranted(plr, prod.coins)
-					h.notifyKey(plr, "toast_mon_purchased", { name = prod.nameEn } :: Vars)
+					h.notifyKey(plr, "toast_mon_purchased", { name = label(h, plr, prod.nameEn, prod.nameVi) } :: Vars)
 				end
 				return Enum.ProductPurchaseDecision.PurchaseGranted
 			end
@@ -119,12 +125,13 @@ function MonetizationService.getOwnedPasses(plr: Player): { [string]: boolean }
 end
 
 function MonetizationService.handleRequest(plr: Player, kind: string, key: string)
-	if not hooksRef then
+	local h = hooksRef
+	if not h then
 		return
 	end
 	if key == "trigger_storm" or (not MonetizationConfig.canUseStudioFreeTest()
 		and (not MonetizationConfig.SALES_ENABLED or not MonetizationConfig.isLiveReady() or not DataProfileService.canPersist(plr))) then
-		hooksRef.notifyKey(plr, "toast_mon_not_configured", nil)
+		h.notifyKey(plr, "toast_mon_not_configured", nil)
 		return
 	end
 	if kind == "gamepass" then
@@ -140,12 +147,12 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 					passCache[plr.UserId] = c
 				end
 				c[key] = true
-				hooksRef.notifyKey(plr, "toast_mon_studio_pass", { name = spec.nameEn } :: Vars)
-				if hooksRef.onPassUnlocked then
-					hooksRef.onPassUnlocked(plr, key)
+				h.notifyKey(plr, "toast_mon_studio_pass", { name = label(h, plr, spec.nameEn, spec.nameVi) } :: Vars)
+				if h.onPassUnlocked then
+					h.onPassUnlocked(plr, key)
 				end
 			else
-				hooksRef.notifyKey(plr, "toast_mon_not_configured", nil)
+				h.notifyKey(plr, "toast_mon_not_configured", nil)
 			end
 			return
 		end
@@ -157,10 +164,10 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 		end
 		if prod.assetId <= 0 then
 			if MonetizationConfig.canUseStudioFreeTest() then
-				hooksRef.grantCoins(plr, prod.coins)
-				hooksRef.notifyKey(plr, "toast_mon_studio_prod", { name = prod.nameEn } :: Vars)
+				h.grantCoins(plr, prod.coins)
+				h.notifyKey(plr, "toast_mon_studio_prod", { name = label(h, plr, prod.nameEn, prod.nameVi) } :: Vars)
 			else
-				hooksRef.notifyKey(plr, "toast_mon_not_configured", nil)
+				h.notifyKey(plr, "toast_mon_not_configured", nil)
 			end
 			return
 		end

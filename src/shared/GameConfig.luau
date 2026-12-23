@@ -88,7 +88,7 @@ local GameConfig = {
 		GRAVITY12 = 250,
 		CEILINGRUN = 300,
 		HEISTGOLD = 380,
-	},
+	} :: { [string]: number },
 
 	DAILY_REWARDS = { 100, 150, 220, 300, 420, 560, 1000 },
 	DAILY_DAY7_FALLBACK_BONUS = 400,

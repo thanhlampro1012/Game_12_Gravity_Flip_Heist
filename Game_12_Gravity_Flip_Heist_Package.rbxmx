@@ -92,7 +92,7 @@ local GameConfig = {
 		GRAVITY12 = 250,
 		CEILINGRUN = 300,
 		HEISTGOLD = 380,
-	},
+	} :: { [string]: number },
 
 	DAILY_REWARDS = { 100, 150, 220, 300, 420, 560, 1000 },
 	DAILY_DAY7_FALLBACK_BONUS = 400,
@@ -710,20 +710,20 @@ return MapDefinitions
 
 local RunService = game:GetService("RunService")
 
-type PassSpec = { key: string, assetId: number, nameEn: string, priceRobux: number }
-type ProductSpec = { key: string, assetId: number, nameEn: string, coins: number, priceRobux: number }
+type PassSpec = { key: string, assetId: number, nameEn: string, nameVi: string, priceRobux: number }
+type ProductSpec = { key: string, assetId: number, nameEn: string, nameVi: string, coins: number, priceRobux: number }
 local MonetizationConfig = {
 	DEV_FREE_TEST_IN_STUDIO = false,
 	SALES_ENABLED = false,
 	GAMEPASSES = {
-		vip_heister = { key = "vip_heister", assetId = 0, nameEn = "VIP Phantom Thief", priceRobux = 149 },
-		double_coins = { key = "double_coins", assetId = 0, nameEn = "2x Heist Coins", priceRobux = 199 },
-		neon_flipgun = { key = "neon_flipgun", assetId = 0, nameEn = "Neon Gravity Gun", priceRobux = 99 },
+		vip_heister = { key = "vip_heister", assetId = 0, nameEn = "VIP Phantom Thief", nameVi = "VIP Siêu Trộm Bóng Đêm", priceRobux = 149 },
+		double_coins = { key = "double_coins", assetId = 0, nameEn = "2x Heist Coins", nameVi = "x2 Xu Phi Vụ", priceRobux = 199 },
+		neon_flipgun = { key = "neon_flipgun", assetId = 0, nameEn = "Neon Gravity Gun", nameVi = "Súng Trọng Lực Neon", priceRobux = 99 },
 	} :: { [string]: PassSpec },
 	DEV_PRODUCTS = {
-		coins_s = { key = "coins_s", assetId = 0, nameEn = "+600 Coins", coins = 600, priceRobux = 49 },
-		coins_l = { key = "coins_l", assetId = 0, nameEn = "+2,400 Coins", coins = 2400, priceRobux = 149 },
-		trigger_storm = { key = "trigger_storm", assetId = 0, nameEn = "Gravity Storm Now", coins = 0, priceRobux = 39 },
+		coins_s = { key = "coins_s", assetId = 0, nameEn = "+600 Coins", nameVi = "+600 Xu", coins = 600, priceRobux = 49 },
+		coins_l = { key = "coins_l", assetId = 0, nameEn = "+2,400 Coins", nameVi = "+2.400 Xu", coins = 2400, priceRobux = 149 },
+		trigger_storm = { key = "trigger_storm", assetId = 0, nameEn = "Gravity Storm Now", nameVi = "Bão Trọng Lực Ngay", coins = 0, priceRobux = 39 },
 	} :: { [string]: ProductSpec },
 }
 
@@ -861,6 +861,9 @@ MonetizationService.init({
 			end
 		end
 		HeistRoundService.refreshPlayerCosmetics(plr)
+	end,
+	langOf = function(plr: Player): "en" | "vi"
+		return if HeistRoundService.getLanguage(plr) == "vi" then "vi" else "en"
 	end,
 })
 
@@ -1154,7 +1157,7 @@ function BadgeAchievementService.checkAndAward(
 				local uid = plr.UserId
 				task.spawn(function()
 					pcall(function()
-						BadgeService:AwardBadge(uid, bId)
+						BadgeService:AwardBadgeAsync(uid, bId)
 					end)
 				end)
 			end
@@ -2603,6 +2606,8 @@ local syncAccum = 0.0
 local noiseAccum = 0.0
 local antiCheatAccum = 0.0
 local heliRotorBasePos: Vector3? = nil
+local heliRotorAngle = 0.0
+local losStaticIgnore: { Instance } = {}
 
 local playerRole: { [number]: TeamRole } = {}
 local pendingRolePref: { [number]: TeamRole } = {}
@@ -2880,22 +2885,27 @@ local function applyRescueShieldVisual(plr: Player)
 	end)
 end
 
+local function rebuildLosCache(folder: Folder?)
+	local out: { Instance } = {}
+	if folder then
+		for _, child in ipairs(folder:GetChildren()) do
+			if child:IsA("BasePart") and (not child.CanCollide or child:GetAttribute("Role") == "CaptureCageWall" or string.sub(child.Name, 1, 11) == "CaptureCage") then
+				table.insert(out, child)
+			end
+		end
+	end
+	losStaticIgnore = out
+end
+
 local function hasLineOfSight(fromPos: Vector3, toPos: Vector3, extraIgnore: { Instance }?): boolean
 	local diff = toPos - fromPos
 	if diff.Magnitude < 0.5 then
 		return true
 	end
-	local ignore: { Instance } = {}
+	local ignore: { Instance } = table.clone(losStaticIgnore)
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr.Character then
 			table.insert(ignore, plr.Character)
-		end
-	end
-	if mapRef then
-		for _, child in ipairs(mapRef:GetChildren()) do
-			if child:IsA("BasePart") and (not child.CanCollide or child:GetAttribute("Role") == "CaptureCageWall" or string.sub(child.Name, 1, 11) == "CaptureCage") then
-				table.insert(ignore, child)
-			end
 		end
 	end
 	if extraIgnore then
@@ -3457,6 +3467,8 @@ function HeistRoundService.init(mapFolder: Folder, remotes: RemotesBundle)
 	end
 	local rotor = mapFolder:FindFirstChild("HeliRotor")
 	heliRotorBasePos = if rotor and rotor:IsA("BasePart") then rotor.Position else nil
+	heliRotorAngle = 0.0
+	rebuildLosCache(mapFolder)
 	roundStartClock = os.clock()
 	resetTerminals()
 	LeaderboardService.init(mapFolder, activeMap)
@@ -3982,6 +3994,8 @@ local function startNewRound()
 		activeMap = newSpec
 		local rotor = newFolder:FindFirstChild("HeliRotor")
 		heliRotorBasePos = if rotor and rotor:IsA("BasePart") then rotor.Position else nil
+		heliRotorAngle = 0.0
+		rebuildLosCache(newFolder)
 		LeaderboardService.attachToMap(newFolder, newSpec)
 		for _, plr in ipairs(joined) do
 			local mName = if (playerLang[plr.UserId] or "en") == "vi" then newSpec.nameVi else newSpec.nameEn
@@ -4241,7 +4255,8 @@ function HeistRoundService.heartbeat(dt: number)
 		local rotor = mapRef:FindFirstChild("HeliRotor")
 		if rotor and rotor:IsA("BasePart") and heliRotorBasePos then
 			local rotorSpeed = if phase == "ESCAPE" then 14 else 4
-			rotor.CFrame = CFrame.new(heliRotorBasePos) * CFrame.Angles(0, clockTimeAccum * rotorSpeed, 0)
+			heliRotorAngle = (heliRotorAngle + dt * rotorSpeed) % (math.pi * 2)
+			rotor.CFrame = CFrame.new(heliRotorBasePos) * CFrame.Angles(0, heliRotorAngle, 0)
 		end
 
 		-- 5. Tượng Vàng kéo trôi theo dây cáp khi có người mang, hoặc xoay nhẹ bồng bềnh trên bệ
@@ -4316,7 +4331,7 @@ function HeistRoundService.heartbeat(dt: number)
 						activeMap.ceilingSurfaceY
 					)
 					if not okPos and safePos then
-						hrp.CFrame = CFrame.new(safePos)
+						hrp.CFrame = if playerGrav[uid] == "UP" then CFrame.new(safePos) * CFrame.Angles(0, 0, math.pi) else CFrame.new(safePos)
 						hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
 					end
 				end
@@ -4777,11 +4792,16 @@ export type Hooks = {
 	notifyKey: (player: Player, key: string, vars: { [string]: string | number }?) -> (),
 	onPassUnlocked: ((player: Player, passKey: string) -> ())?,
 	onPassesPreloaded: ((player: Player, passKeys: { string }) -> ())?,
+	langOf: (player: Player) -> "en" | "vi",
 }
 
 local MonetizationService = {}
 local passCache: { [number]: { [string]: boolean } } = {}
 local hooksRef: Hooks? = nil
+
+local function label(h: Hooks, plr: Player, nameEn: string, nameVi: string): string
+	return if h.langOf(plr) == "vi" then nameVi else nameEn
+end
 
 function MonetizationService.init(hooks: Hooks)
 	hooksRef = hooks
@@ -4797,10 +4817,11 @@ function MonetizationService.init(hooks: Hooks)
 		for passKey, spec in pairs(MonetizationConfig.GAMEPASSES) do
 			if spec.assetId == passId and passId > 0 then
 				c[passKey] = true
-				if hooksRef then
-					hooksRef.notifyKey(plr, "toast_mon_unlocked", { name = spec.nameEn } :: Vars)
-					if hooksRef.onPassUnlocked then
-						hooksRef.onPassUnlocked(plr, passKey)
+				local h = hooksRef
+				if h then
+					h.notifyKey(plr, "toast_mon_unlocked", { name = label(h, plr, spec.nameEn, spec.nameVi) } :: Vars)
+					if h.onPassUnlocked then
+						h.onPassUnlocked(plr, passKey)
 					end
 				end
 			end
@@ -4828,7 +4849,7 @@ function MonetizationService.init(hooks: Hooks)
 				end
 				if not alreadyDone and plr.Parent then
 					h.receiptGranted(plr, prod.coins)
-					h.notifyKey(plr, "toast_mon_purchased", { name = prod.nameEn } :: Vars)
+					h.notifyKey(plr, "toast_mon_purchased", { name = label(h, plr, prod.nameEn, prod.nameVi) } :: Vars)
 				end
 				return Enum.ProductPurchaseDecision.PurchaseGranted
 			end
@@ -4878,12 +4899,13 @@ function MonetizationService.getOwnedPasses(plr: Player): { [string]: boolean }
 end
 
 function MonetizationService.handleRequest(plr: Player, kind: string, key: string)
-	if not hooksRef then
+	local h = hooksRef
+	if not h then
 		return
 	end
 	if key == "trigger_storm" or (not MonetizationConfig.canUseStudioFreeTest()
 		and (not MonetizationConfig.SALES_ENABLED or not MonetizationConfig.isLiveReady() or not DataProfileService.canPersist(plr))) then
-		hooksRef.notifyKey(plr, "toast_mon_not_configured", nil)
+		h.notifyKey(plr, "toast_mon_not_configured", nil)
 		return
 	end
 	if kind == "gamepass" then
@@ -4899,12 +4921,12 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 					passCache[plr.UserId] = c
 				end
 				c[key] = true
-				hooksRef.notifyKey(plr, "toast_mon_studio_pass", { name = spec.nameEn } :: Vars)
-				if hooksRef.onPassUnlocked then
-					hooksRef.onPassUnlocked(plr, key)
+				h.notifyKey(plr, "toast_mon_studio_pass", { name = label(h, plr, spec.nameEn, spec.nameVi) } :: Vars)
+				if h.onPassUnlocked then
+					h.onPassUnlocked(plr, key)
 				end
 			else
-				hooksRef.notifyKey(plr, "toast_mon_not_configured", nil)
+				h.notifyKey(plr, "toast_mon_not_configured", nil)
 			end
 			return
 		end
@@ -4916,10 +4938,10 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 		end
 		if prod.assetId <= 0 then
 			if MonetizationConfig.canUseStudioFreeTest() then
-				hooksRef.grantCoins(plr, prod.coins)
-				hooksRef.notifyKey(plr, "toast_mon_studio_prod", { name = prod.nameEn } :: Vars)
+				h.grantCoins(plr, prod.coins)
+				h.notifyKey(plr, "toast_mon_studio_prod", { name = label(h, plr, prod.nameEn, prod.nameVi) } :: Vars)
 			else
-				hooksRef.notifyKey(plr, "toast_mon_not_configured", nil)
+				h.notifyKey(plr, "toast_mon_not_configured", nil)
 			end
 			return
 		end
@@ -5018,7 +5040,7 @@ function SecurityGuard.isSafeShortString(val: unknown, maxLen: number): boolean
 		return false
 	end
 	local s = val :: string
-	return #s > 0 and #s <= maxLen
+	return #s > 0 and #s <= maxLen and string.find(s, "[%c]") == nil
 end
 
 function SecurityGuard.isFiniteNumber(val: unknown, minVal: number, maxVal: number): boolean
@@ -5058,8 +5080,8 @@ function SecurityGuard.checkRateLimit(player: Player, channel: string, minCd: nu
 			wp += 1
 		end
 	end
-	for cp = #log, wp, -1 do
-		log[cp] = nil
+	while #log >= wp do
+		table.remove(log)
 	end
 	if #log >= maxPerSec then
 		return false

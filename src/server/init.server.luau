@@ -84,6 +84,9 @@ MonetizationService.init({
 		end
 		HeistRoundService.refreshPlayerCosmetics(plr)
 	end,
+	langOf = function(plr: Player): "en" | "vi"
+		return if HeistRoundService.getLanguage(plr) == "vi" then "vi" else "en"
+	end,
 })
 
 local playerConns: { [number]: { RBXScriptConnection } } = {}

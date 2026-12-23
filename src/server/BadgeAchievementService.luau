@@ -52,7 +52,7 @@ function BadgeAchievementService.checkAndAward(
 				local uid = plr.UserId
 				task.spawn(function()
 					pcall(function()
-						BadgeService:AwardBadge(uid, bId)
+						BadgeService:AwardBadgeAsync(uid, bId)
 					end)
 				end)
 			end
