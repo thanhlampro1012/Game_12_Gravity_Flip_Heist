@@ -39,6 +39,19 @@ local function rect(x: number, y: number, w: number, h: number): Rect
 	}
 end
 
+local function centerModal(vw: number, vh: number, insetTop: number, maxW: number, maxH: number): Rect
+	local minY = insetTop + 4
+	local availH = math.max(180, vh - minY - 8)
+	local w = math.min(vw - 16, maxW)
+	local h = math.min(availH, maxH)
+	local y = minY + math.floor((availH - h) / 2)
+	return rect((vw - w) / 2, y, w, h)
+end
+
+function HudLayout.overlaps(a: Rect, b: Rect): boolean
+	return a.x < b.x + b.w and a.x + a.w > b.x and a.y < b.y + b.h and a.y + a.h > b.y
+end
+
 function HudLayout.compute(vw: number, vh: number, _touch: boolean, insetTop: number): Layout
 	local narrow = vw < 520
 	local topY = insetTop + 6
@@ -103,23 +116,13 @@ function HudLayout.compute(vw: number, vh: number, _touch: boolean, insetTop: nu
 	local tutX = if narrow then (vw - tutCW) / 2 else MARGIN
 	local tutEX = if narrow then (vw - tutEW) / 2 else MARGIN
 	local tutCollapsed = rect(tutX, tutY, tutCW, 44)
-	local tutExpanded = rect(tutEX, tutY, tutEW, 132)
+	local tutEH = math.min(132, math.max(88, dock.y - tutY - 6))
+	local tutExpanded = rect(tutEX, tutY, tutEW, tutEH)
 
-	local shopW = math.min(vw - 16, 460)
-	local shopH = math.min(vh - 24, 384)
-	local shopModal = rect((vw - shopW) / 2, (vh - shopH) / 2, shopW, shopH)
-
-	local setW = math.min(vw - 16, 390)
-	local setH = math.min(vh - 24, 330)
-	local settingsModal = rect((vw - setW) / 2, (vh - setH) / 2, setW, setH)
-
-	local helpW = math.min(vw - 16, 430)
-	local helpH = math.min(vh - 24, 240)
-	local helpModal = rect((vw - helpW) / 2, (vh - helpH) / 2, helpW, helpH)
-
-	local sumW = math.min(vw - 16, 400)
-	local sumH = math.min(vh - 24, 220)
-	local summaryPanel = rect((vw - sumW) / 2, (vh - sumH) / 2, sumW, sumH)
+	local shopModal = centerModal(vw, vh, insetTop, 460, 384)
+	local settingsModal = centerModal(vw, vh, insetTop, 390, 330)
+	local helpModal = centerModal(vw, vh, insetTop, 430, 240)
+	local summaryPanel = centerModal(vw, vh, insetTop, 400, 220)
 
 	return {
 		narrow = narrow,

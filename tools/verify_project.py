@@ -27,6 +27,7 @@ REQUIRED_FILES = [
     "src/server/AnalyticsBridge.luau", "src/server/HeistRoundService.luau", "src/server/init.server.luau",
     "src/client/EffectsAndAudioController.luau", "src/client/GravityController.luau", "src/client/WaypointController.luau",
     "src/client/HudLayout.luau", "src/client/HudController.luau", "src/client/init.client.luau",
+    "tests/run.luau",
     "tools/build_roblox_artifacts.py", "tools/verify_project.py",
 ]
 
@@ -182,6 +183,26 @@ def main() -> None:
         assert not args.release, "RELEASE GATE BLOCKED: rojo not found in PATH"
         print("[WARN] 10/10 Rojo not found in PATH (skipped)")
 
+    luau = env.get("LUAU_BIN")
+    if not (luau and Path(luau).exists()):
+        luau = shutil.which("luau", path=env["PATH"])
+    lune = env.get("LUNE_BIN")
+    if not (lune and Path(lune).exists()):
+        lune = shutil.which("lune", path=env["PATH"])
+    if luau:
+        r = subprocess.run([luau, "run.luau"], cwd=ROOT / "tests", env=env, capture_output=True, text=True, encoding="utf-8")
+        ok_line = next((ln for ln in (r.stdout or "").splitlines() if ln.startswith("Luau tests:")), "")
+        assert r.returncode == 0 and " 0 failed" in ok_line, f"Luau tests failed:\n{r.stdout}\n{r.stderr}"
+        print(f"[PASS] Extra: Luau unit tests: {ok_line}")
+    elif lune:
+        r = subprocess.run([lune, "run", "run.luau"], cwd=ROOT / "tests", env=env, capture_output=True, text=True, encoding="utf-8")
+        ok_line = next((ln for ln in (r.stdout or "").splitlines() if ln.startswith("Luau tests:")), "")
+        assert r.returncode == 0 and " 0 failed" in ok_line, f"Luau tests (lune) failed:\n{r.stdout}\n{r.stderr}"
+        print(f"[PASS] Extra: Luau unit tests (lune): {ok_line}")
+    else:
+        assert not args.release, "RELEASE GATE BLOCKED: luau/lune not found (set LUAU_BIN or LUNE_BIN)"
+        print("[SKIP] Extra: Luau unit tests — chưa đặt LUAU_BIN/LUNE_BIN")
+
     lsp = env.get("LUAU_LSP_BIN")
     if not (lsp and Path(lsp).exists()):
         lsp = shutil.which("luau-lsp", path=env["PATH"])
@@ -194,11 +215,13 @@ def main() -> None:
         assert not errs, "luau-lsp errors:\n" + "\n".join(errs[:40])
         print("[PASS] Extra: luau-lsp strict type check (0 lỗi, sourcemap chuẩn)")
     else:
+        assert not args.release, "RELEASE GATE BLOCKED: luau-lsp/LUAU_DEFS not found"
         print("[SKIP] Extra: luau-lsp — chưa đặt LUAU_LSP_BIN/LUAU_DEFS")
 
     mon_cfg = (ROOT / "src/shared/MonetizationConfig.luau").read_text(encoding="utf-8")
-    zero_assets = len(re.findall(r"assetId\s*=\s*0\b", mon_cfg))
-    studio_free = "DEV_FREE_TEST_IN_STUDIO = true" in mon_cfg
+    mon_code = "\n".join(line.split("--")[0] for line in strip_luau_block_comments(mon_cfg).splitlines())
+    zero_assets = len(re.findall(r"assetId\s*=\s*0\b", mon_code))
+    studio_free = "DEV_FREE_TEST_IN_STUDIO = true" in mon_code
     if args.release:
         assert zero_assets == 0, f"RELEASE GATE BLOCKED: {zero_assets} assetId entries are still 0 in MonetizationConfig.luau"
         assert not studio_free, "RELEASE GATE BLOCKED: DEV_FREE_TEST_IN_STUDIO must be false for LIVE publish"
