@@ -3,6 +3,7 @@
 
 type Vars = { [string]: string | number }
 
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -18,6 +19,7 @@ local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
 
 local EffectsAndAudioController = require(script.Parent:WaitForChild("EffectsAndAudioController"))
 local GravityController = require(script.Parent:WaitForChild("GravityController"))
+local HudLayout = require(script.Parent:WaitForChild("HudLayout"))
 local WaypointController = require(script.Parent:WaitForChild("WaypointController"))
 
 type StatePayload = GameTypes.StatePayload
@@ -59,6 +61,89 @@ local function addTextLimit(obj: GuiObject, minSz: number, maxSz: number)
 	tc.MinTextSize = minSz
 	tc.MaxTextSize = maxSz
 	tc.Parent = obj
+end
+
+local function placeRect(obj: GuiObject, r: HudLayout.Rect)
+	obj.AnchorPoint = Vector2.zero
+	obj.Position = UDim2.fromOffset(r.x, r.y)
+	obj.Size = UDim2.fromOffset(r.w, r.h)
+end
+
+type SkinPalette = { bodyColor: Color3, coreColor: Color3, waveColor: Color3 }
+local SKIN_PALETTES: { [string]: SkinPalette } = {
+	classic_purple = {
+		bodyColor = Color3.fromRGB(30, 41, 59),
+		coreColor = Color3.fromRGB(168, 85, 247),
+		waveColor = Color3.fromRGB(168, 85, 247),
+	},
+	cyber_cyan = {
+		bodyColor = Color3.fromRGB(15, 23, 42),
+		coreColor = Color3.fromRGB(56, 189, 248),
+		waveColor = Color3.fromRGB(56, 189, 248),
+	},
+	solar_gold = {
+		bodyColor = Color3.fromRGB(71, 55, 22),
+		coreColor = Color3.fromRGB(250, 204, 21),
+		waveColor = Color3.fromRGB(250, 204, 21),
+	},
+	void_crimson = {
+		bodyColor = Color3.fromRGB(30, 10, 20),
+		coreColor = Color3.fromRGB(244, 63, 94),
+		waveColor = Color3.fromRGB(244, 63, 94),
+	},
+	neon_prism = {
+		bodyColor = Color3.fromRGB(17, 24, 39),
+		coreColor = Color3.fromRGB(192, 132, 252),
+		waveColor = Color3.fromRGB(34, 211, 238),
+	},
+}
+
+local function mkGunViewport(parent: Instance, skinId: string): (ViewportFrame, Model)
+	local pal = SKIN_PALETTES[skinId] or SKIN_PALETTES.classic_purple
+	local vp = Instance.new("ViewportFrame")
+	vp.Name = "Preview3D"
+	vp.Size = UDim2.fromOffset(52, 44)
+	vp.BackgroundColor3 = Color3.fromRGB(12, 11, 20)
+	vp.Ambient = Color3.fromRGB(210, 210, 230)
+	vp.LightColor = Color3.fromRGB(255, 255, 255)
+	vp.LightDirection = Vector3.new(-1, -1, -1)
+	vp.BorderSizePixel = 0
+	vp.Parent = parent
+	corner(vp, 8)
+	stroke(vp, pal.coreColor, 1.4)
+
+	local wm = Instance.new("WorldModel")
+	wm.Parent = vp
+	local model = Instance.new("Model")
+	model.Name = "GunPreview"
+
+	local function addPart(name: string, size: Vector3, col: Color3, mat: Enum.Material, offset: CFrame): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = col
+		p.Material = mat
+		p.Anchored = true
+		p.CanCollide = false
+		p.CFrame = offset
+		p.Parent = model
+		return p
+	end
+
+	local body = addPart("GunBody", Vector3.new(0.42, 0.52, 1.55), pal.bodyColor, Enum.Material.Metal, CFrame.new(0, 0, 0))
+	addPart("GunCore", Vector3.new(0.48, 0.24, 0.9), pal.coreColor, Enum.Material.Neon, CFrame.new(0, 0.14, -0.1))
+	addPart("GunTip", Vector3.new(0.32, 0.32, 0.35), pal.waveColor, Enum.Material.Neon, CFrame.new(0, 0.02, -0.88))
+	addPart("GunGrip", Vector3.new(0.26, 0.52, 0.32), pal.bodyColor, Enum.Material.SmoothPlastic, CFrame.new(0, -0.36, 0.42) * CFrame.Angles(math.rad(-18), 0, 0))
+	addPart("GunRing", Vector3.new(0.56, 0.56, 0.14), pal.waveColor, Enum.Material.Neon, CFrame.new(0, 0.02, -0.58))
+	model.PrimaryPart = body
+	model.Parent = wm
+
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 42
+	cam.CFrame = CFrame.lookAt(Vector3.new(1.5, 0.7, 1.8), Vector3.new(0, 0, -0.15))
+	cam.Parent = vp
+	vp.CurrentCamera = cam
+	return vp, model
 end
 
 local THEME = {
@@ -176,7 +261,7 @@ function HudController.init(remotes: ClientRemotes)
 	stroke(top, THEME.violet, 1.5)
 	addPanelGradient(top, THEME.surface, THEME.bgDark)
 	local tmax = Instance.new("UISizeConstraint")
-	tmax.MaxSize = Vector2.new(760, 52)
+	tmax.MaxSize = Vector2.new(760, 100)
 	tmax.Parent = top
 
 	local lblStatus = Instance.new("TextLabel")
@@ -203,9 +288,9 @@ function HudController.init(remotes: ClientRemotes)
 	lblCoins.Parent = top
 	addTextLimit(lblCoins, 9, 12)
 
-	local btnSwap = mkBtn(top, "SwapBtn", Localization.t(lang, "btn_swap"), UDim2.new(0, 52, 0, 40), UDim2.new(1, -172, 0, 5), THEME.violet)
-	local btnShop = mkBtn(top, "ShopBtn", Localization.t(lang, "btn_shop"), UDim2.new(0, 52, 0, 40), UDim2.new(1, -116, 0, 5), THEME.amber)
-	local btnSettings = mkBtn(top, "SettingsBtn", Localization.t(lang, "btn_settings"), UDim2.new(0, 56, 0, 40), UDim2.new(1, -60, 0, 5), THEME.surfaceAlt)
+	local btnSwap = mkBtn(top, "SwapBtn", "⇄ " .. Localization.t(lang, "btn_swap"), UDim2.new(0, 86, 0, 44), UDim2.new(1, -278, 0, 6), THEME.violet)
+	local btnShop = mkBtn(top, "ShopBtn", "🛒 " .. Localization.t(lang, "btn_shop"), UDim2.new(0, 86, 0, 44), UDim2.new(1, -186, 0, 6), THEME.amber)
+	local btnSettings = mkBtn(top, "SettingsBtn", "⚙ " .. Localization.t(lang, "btn_settings"), UDim2.new(0, 86, 0, 44), UDim2.new(1, -94, 0, 6), THEME.surfaceAlt)
 
 	local function mkRedDot(parent: GuiObject): Frame
 		local d = Instance.new("Frame")
@@ -329,6 +414,8 @@ function HudController.init(remotes: ClientRemotes)
 
 	local toastQueue: { string } = {}
 	local toastBusy = false
+	local toastBaseX = 0
+	local toastBaseY = 120
 	local function pumpToast()
 		if toastBusy then
 			return
@@ -341,13 +428,13 @@ function HudController.init(remotes: ClientRemotes)
 		toastBusy = true
 		toast.Text = msg
 		if EffectsAndAudioController.isReduceMotion() then
-			toast.Position = UDim2.new(0.5, 0, 0, 120)
+			toast.Position = UDim2.fromOffset(toastBaseX, toastBaseY)
 			toast.Visible = true
 		else
-			toast.Position = UDim2.new(0.5, 0, 0, 112)
+			toast.Position = UDim2.fromOffset(toastBaseX, toastBaseY - 8)
 			toast.Visible = true
 			TweenService:Create(toast, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				Position = UDim2.new(0.5, 0, 0, 120),
+				Position = UDim2.fromOffset(toastBaseX, toastBaseY),
 			}):Play()
 		end
 		task.delay(if #toastQueue > 0 then 1.5 else 2.6, function()
@@ -521,13 +608,15 @@ function HudController.init(remotes: ClientRemotes)
 	tutTitle.Parent = tutBox
 	addTextLimit(tutTitle, 8, 11)
 
-	local btnTutSkip = mkBtn(tutBox, "TutSkipBtn", Localization.t(lang, "tut_skip"), UDim2.new(0, 50, 0, 40), UDim2.new(1, -56, 0, 5), Color3.fromRGB(71, 85, 105))
+	local btnTutSkip = mkBtn(tutBox, "TutSkipBtn", Localization.t(lang, "tut_skip"), UDim2.new(0, 50, 0, 36), UDim2.new(1, -54, 0, 4), Color3.fromRGB(71, 85, 105))
 	btnTutSkip.MouseButton1Click:Connect(function()
 		remotes.tutorialAction:FireServer("skip")
 	end)
 
+	local btnTutToggle = mkBtn(tutBox, "TutToggleBtn", Localization.t(lang, "tut_expand"), UDim2.new(0, 36, 0, 36), UDim2.new(1, -94, 0, 4), THEME.surfaceAlt)
+
 	local tutBody = Instance.new("TextLabel")
-	tutBody.Size = UDim2.new(1, -16, 0, 66)
+	tutBody.Size = UDim2.new(1, -16, 0, 80)
 	tutBody.Position = UDim2.new(0, 8, 0, 46)
 	tutBody.BackgroundTransparency = 1
 	tutBody.TextColor3 = Color3.fromRGB(226, 232, 240)
@@ -537,6 +626,10 @@ function HudController.init(remotes: ClientRemotes)
 	tutBody.TextYAlignment = Enum.TextYAlignment.Top
 	tutBody.TextSize = 11
 	tutBody.Parent = tutBox
+
+	local tutExpanded = false
+	local tutLayoutInit = false
+	local lastLayout: HudLayout.Layout? = nil
 
 	local currentRole = "THIEF"
 	local currentGrav = "DOWN"
@@ -759,7 +852,7 @@ function HudController.init(remotes: ClientRemotes)
 	stroke(shop, THEME.violet, 2)
 	addPanelGradient(shop, THEME.surface, THEME.bgDark)
 	local smax = Instance.new("UISizeConstraint")
-	smax.MaxSize = Vector2.new(450, 368)
+	smax.MaxSize = Vector2.new(460, 400)
 	smax.Parent = shop
 
 	local shopHeader = Instance.new("TextLabel")
@@ -784,10 +877,10 @@ function HudController.init(remotes: ClientRemotes)
 	tabRow.Position = UDim2.new(0, 12, 0, 50)
 	tabRow.BackgroundTransparency = 1
 	tabRow.Parent = shop
-	local btnTabUpg = mkBtn(tabRow, "TabUpg", Localization.t(lang, "tab_upgrades"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0, 0, 0, 0), Color3.fromRGB(147, 51, 234))
-	local btnTabSkins = mkBtn(tabRow, "TabSkins", Localization.t(lang, "tab_skins"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.253, 0, 0, 0), THEME.surface)
-	local btnTabPass = mkBtn(tabRow, "TabPass", Localization.t(lang, "tab_passes"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.506, 0, 0, 0), THEME.surface)
-	local btnTabGifts = mkBtn(tabRow, "TabGifts", Localization.t(lang, "tab_gifts"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.759, 0, 0, 0), THEME.surface)
+	local btnTabUpg = mkBtn(tabRow, "TabUpg", "⬆ " .. Localization.t(lang, "tab_upgrades"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0, 0, 0, 0), Color3.fromRGB(147, 51, 234))
+	local btnTabSkins = mkBtn(tabRow, "TabSkins", "🎨 " .. Localization.t(lang, "tab_skins"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.253, 0, 0, 0), THEME.surface)
+	local btnTabPass = mkBtn(tabRow, "TabPass", "★ " .. Localization.t(lang, "tab_passes"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.506, 0, 0, 0), THEME.surface)
+	local btnTabGifts = mkBtn(tabRow, "TabGifts", "🎁 " .. Localization.t(lang, "tab_gifts"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.759, 0, 0, 0), THEME.surface)
 	local giftsTabDot = mkRedDot(btnTabGifts)
 	local showPasses = MonetizationConfig.canUseStudioFreeTest() or (MonetizationConfig.SALES_ENABLED and MonetizationConfig.isLiveReady())
 	btnTabPass.Visible = showPasses
@@ -831,15 +924,40 @@ function HudController.init(remotes: ClientRemotes)
 		upgButtons[upg.id] = { btn = ub, nameEn = upg.nameEn, nameVi = upg.nameVi, baseCost = upg.baseCost, stepCost = upg.stepCost, maxLevel = upg.maxLevel }
 	end
 
-	-- Tab 2: 5 Skin Súng + 6 Thành tựu
-	local skinButtons: { [string]: { btn: TextButton, nameEn: string, nameVi: string, cost: number, passKey: string } } = {}
+	-- Tab 2: 5 Skin Súng (ViewportFrame 3D) + 6 Thành tựu
+	local skinButtons: { [string]: { btn: TextButton, lbl: TextLabel, nameEn: string, nameVi: string, cost: number, passKey: string } } = {}
+	local skinPreviewModels: { Model } = {}
 	for _, sk in ipairs(GameConfig.GUN_SKINS) do
-		local sb = mkBtn(scrollSkins, "Skin_" .. sk.id, sk.nameEn, UDim2.new(1, -8, 0, 40), UDim2.new(0, 0, 0, 0), THEME.surface)
+		local row = Instance.new("Frame")
+		row.Name = "SkinRow_" .. sk.id
+		row.Size = UDim2.new(1, -8, 0, 54)
+		row.BackgroundColor3 = THEME.surface
+		row.Parent = scrollSkins
+		corner(row, 10)
+		addPanelGradient(row, THEME.surfaceAlt, THEME.surface)
+		local vp, previewModel = mkGunViewport(row, sk.id)
+		vp.Position = UDim2.fromOffset(6, 5)
+		table.insert(skinPreviewModels, previewModel)
+
+		local sLbl = Instance.new("TextLabel")
+		sLbl.Name = "SkinName"
+		sLbl.Position = UDim2.fromOffset(64, 6)
+		sLbl.Size = UDim2.new(1, -206, 1, -12)
+		sLbl.BackgroundTransparency = 1
+		sLbl.TextColor3 = THEME.textMain
+		sLbl.Font = Enum.Font.GothamBold
+		sLbl.TextScaled = true
+		sLbl.TextXAlignment = Enum.TextXAlignment.Left
+		sLbl.Text = sk.nameEn
+		sLbl.Parent = row
+		addTextLimit(sLbl, 10, 13)
+
+		local sb = mkBtn(row, "Skin_" .. sk.id, "", UDim2.fromOffset(130, 44), UDim2.new(1, -135, 0.5, -22), THEME.surfaceAlt)
 		local sIdCopy = sk.id
 		sb.MouseButton1Click:Connect(function()
 			remotes.shopAction:FireServer("skin", sIdCopy)
 		end)
-		skinButtons[sk.id] = { btn = sb, nameEn = sk.nameEn, nameVi = sk.nameVi, cost = sk.cost, passKey = sk.passKey }
+		skinButtons[sk.id] = { btn = sb, lbl = sLbl, nameEn = sk.nameEn, nameVi = sk.nameVi, cost = sk.cost, passKey = sk.passKey }
 	end
 	local achHeader = Instance.new("TextLabel")
 	achHeader.Size = UDim2.new(1, -8, 0, 24)
@@ -1072,12 +1190,12 @@ function HudController.init(remotes: ClientRemotes)
 	refreshSettingsTexts()
 
 	local function refreshShop(st: StatePayload)
-		shopHeader.Text = Localization.t(lang, "btn_shop")
+		shopHeader.Text = "🛒 " .. Localization.t(lang, "btn_shop")
 		closeShop.Text = Localization.t(lang, "btn_close")
-		btnTabUpg.Text = Localization.t(lang, "tab_upgrades")
-		btnTabSkins.Text = Localization.t(lang, "tab_skins")
-		btnTabPass.Text = Localization.t(lang, "tab_passes")
-		btnTabGifts.Text = Localization.t(lang, "tab_gifts")
+		btnTabUpg.Text = "⬆ " .. Localization.t(lang, "tab_upgrades")
+		btnTabSkins.Text = "🎨 " .. Localization.t(lang, "tab_skins")
+		btnTabPass.Text = "★ " .. Localization.t(lang, "tab_passes")
+		btnTabGifts.Text = "🎁 " .. Localization.t(lang, "tab_gifts")
 		btnRedeem.Text = Localization.t(lang, "btn_redeem")
 		btnDaily.Text = Localization.t(lang, "btn_daily")
 		btnDaily.BackgroundColor3 = if st.playerData.dailyClaimedToday then Color3.fromRGB(21, 128, 61) else Color3.fromRGB(37, 99, 235)
@@ -1105,20 +1223,21 @@ function HudController.init(remotes: ClientRemotes)
 
 		for sId, sInfo in pairs(skinButtons) do
 			local sLabel = if lang == "vi" then sInfo.nameVi else sInfo.nameEn
+			sInfo.lbl.Text = sLabel
 			local owned = st.playerData.ownedSkins[sId] == true
 			local equipped = st.playerData.equippedSkin == sId
 			if equipped then
-				sInfo.btn.Text = sLabel .. " [" .. Localization.t(lang, "badge_equipped") .. "]"
+				sInfo.btn.Text = Localization.t(lang, "badge_equipped")
 				sInfo.btn.BackgroundColor3 = Color3.fromRGB(22, 163, 74)
 			elseif owned then
-				sInfo.btn.Text = sLabel .. " [" .. Localization.t(lang, "badge_equip") .. "]"
+				sInfo.btn.Text = Localization.t(lang, "badge_equip")
 				sInfo.btn.BackgroundColor3 = Color3.fromRGB(14, 116, 144)
 			elseif sInfo.passKey ~= "" then
-				sInfo.btn.Text = sLabel .. " [" .. Localization.t(lang, "badge_pass_req") .. "]"
+				sInfo.btn.Text = Localization.t(lang, "badge_pass_req")
 				sInfo.btn.BackgroundColor3 = Color3.fromRGB(180, 83, 9)
 			else
-				sInfo.btn.Text = sLabel .. " · " .. tostring(sInfo.cost) .. " " .. unit
-				sInfo.btn.BackgroundColor3 = THEME.surface
+				sInfo.btn.Text = tostring(sInfo.cost) .. " " .. unit
+				sInfo.btn.BackgroundColor3 = THEME.surfaceAlt
 			end
 		end
 
@@ -1161,6 +1280,26 @@ function HudController.init(remotes: ClientRemotes)
 		return shop.Visible or settingsModal.Visible or helpModal.Visible
 	end
 
+	local function applyTutLayout()
+		local L = lastLayout
+		if not L then
+			return
+		end
+		if tutExpanded then
+			placeRect(tutBox, L.tutExpanded)
+			tutBody.Visible = true
+			tutTitle.Size = UDim2.new(1, -106, 0, 32)
+			tutTitle.Position = UDim2.new(0, 8, 0, 6)
+			btnTutToggle.Text = Localization.t(lang, "tut_collapse")
+		else
+			placeRect(tutBox, L.tutCollapsed)
+			tutBody.Visible = false
+			tutTitle.Size = UDim2.new(1, -106, 1, -8)
+			tutTitle.Position = UDim2.new(0, 8, 0, 4)
+			btnTutToggle.Text = Localization.t(lang, "tut_expand")
+		end
+	end
+
 	local function refreshTutVisibility(st: StatePayload?)
 		if not st then
 			tutBox.Visible = false
@@ -1169,20 +1308,68 @@ function HudController.init(remotes: ClientRemotes)
 		local tut = st.playerData.tutorial
 		if not inTitle and not tut.completed and not st.playerData.spectating and st.phase ~= "ROUND_SUMMARY" and not isAnyModalOpen() then
 			tutBox.Visible = true
-			tutTitle.Text = Localization.t(lang, "tut_title")
 			btnTutSkip.Text = Localization.t(lang, "tut_skip")
+			local s1 = actionLabel("tut_step_1")
+			local s2 = actionLabel("tut_step_2")
+			local s3 = actionLabel("tut_step_3")
 			local c1 = if tut.didFlip then "[✓] " else "[ ] "
 			local c2 = if tut.didHack then "[✓] " else "[ ] "
 			local c3 = if tut.didFinishObjective then "[✓] " else "[ ] "
-			tutBody.Text = table.concat({
-				c1 .. actionLabel("tut_step_1"),
-				c2 .. actionLabel("tut_step_2"),
-				c3 .. actionLabel("tut_step_3"),
-			}, "\n")
+			local doneCount = (if tut.didFlip then 1 else 0) + (if tut.didHack then 1 else 0) + (if tut.didFinishObjective then 1 else 0)
+			local nextStep = if not tut.didFlip then s1 elseif not tut.didHack then s2 else s3
+			if tutExpanded then
+				tutTitle.Text = Localization.t(lang, "tut_title")
+			else
+				tutTitle.Text = Localization.tf(lang, "tut_done_count", { done = doneCount, step = nextStep } :: Vars)
+			end
+			tutBody.Text = table.concat({ c1 .. s1, c2 .. s2, c3 .. s3 }, "\n")
+			applyTutLayout()
 		else
 			tutBox.Visible = false
 		end
 	end
+
+	btnTutToggle.MouseButton1Click:Connect(function()
+		tutExpanded = not tutExpanded
+		refreshTutVisibility(lastState)
+	end)
+
+	local function relayout()
+		local sz = gui.AbsoluteSize
+		if sz.X < 10 or sz.Y < 10 then
+			return
+		end
+		local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+		local inset = GuiService:GetGuiInset()
+		local L = HudLayout.compute(sz.X, sz.Y, touch, inset.Y)
+		lastLayout = L
+		if not tutLayoutInit then
+			tutLayoutInit = true
+			tutExpanded = not (L.narrow or touch)
+		end
+		placeRect(top, L.topBar)
+		placeRect(lblStatus, L.statusRect)
+		placeRect(lblCoins, L.coinsRect)
+		placeRect(btnSwap, L.topButtons[1])
+		placeRect(btnShop, L.topButtons[2])
+		placeRect(btnSettings, L.topButtons[3])
+		placeRect(banner, L.banner)
+		placeRect(statusMeter, L.statusMeter)
+		toastBaseX = L.toast.x
+		toastBaseY = L.toast.y
+		placeRect(toast, L.toast)
+		placeRect(dock, L.dock)
+		placeRect(specBar, L.specBar)
+		placeRect(votePanel, L.votePanel)
+		placeRect(shop, L.shopModal)
+		placeRect(settingsModal, L.settingsModal)
+		placeRect(helpModal, L.helpModal)
+		placeRect(summaryPanel, L.summaryPanel)
+		applyTutLayout()
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(relayout)
+	UserInputService.LastInputTypeChanged:Connect(relayout)
+	relayout()
 
 	local function updateCdFills()
 		if currentFlipCd > 0.05 then
@@ -1207,11 +1394,11 @@ function HudController.init(remotes: ClientRemotes)
 			btnFlip.BackgroundColor3 = THEME.surfaceAlt
 			btnFlip.BackgroundTransparency = 0.45
 		elseif currentFlipCd > 0.05 then
-			btnFlip.Text = actionLabel("btn_flip") .. " (" .. tostring(math.ceil(currentFlipCd * 10) / 10) .. "s)"
+			btnFlip.Text = "⇅ " .. actionLabel("btn_flip") .. " (" .. tostring(math.ceil(currentFlipCd * 10) / 10) .. "s)"
 			btnFlip.BackgroundColor3 = Color3.fromRGB(147, 51, 234)
 			btnFlip.BackgroundTransparency = 0.15
 		else
-			btnFlip.Text = actionLabel("btn_flip")
+			btnFlip.Text = "⇅ " .. actionLabel("btn_flip")
 			btnFlip.BackgroundColor3 = Color3.fromRGB(147, 51, 234)
 			btnFlip.BackgroundTransparency = 0
 		end
@@ -1222,11 +1409,12 @@ function HudController.init(remotes: ClientRemotes)
 		local act = st.playerData.contextAction
 		local guard = currentRole == "GUARD" and act ~= "NONE"
 		btnStorm.Visible = guard
-		btnStorm.Text = actionLabel("btn_storm_r") .. (if currentStormCd > 0 then " " .. tostring(math.ceil(currentStormCd)) .. "s" else "")
+		btnStorm.Text = "🌀 " .. actionLabel("btn_storm_r") .. (if currentStormCd > 0 then " " .. tostring(math.ceil(currentStormCd)) .. "s" else "")
 		btnStorm.BackgroundTransparency = if currentStormCd > 0 then 0.45 else 0
-		btnFlip.Size = UDim2.new(if guard then 0.30 else 0.46, 0, 0, 44)
+		btnFlip.Size = UDim2.new(if guard then 0.30 else 0.46, 0, 0, 46)
 		btnAct.Size = btnFlip.Size
 		btnAct.Position = UDim2.new(if guard then 0.35 else 0.515, 0, 0, 6)
+		btnStorm.Size = UDim2.new(0.30, 0, 0, 46)
 		if act == "NONE" then
 			btnAct.Text = Localization.t(lang, "btn_locked")
 			btnAct.BackgroundColor3 = THEME.surfaceAlt
@@ -1340,10 +1528,10 @@ function HudController.init(remotes: ClientRemotes)
 		end
 
 		if st.playerData.pendingRole ~= nil then
-			btnSwap.Text = Localization.t(lang, "btn_swap_queued")
+			btnSwap.Text = "⇄ " .. Localization.t(lang, "btn_swap_queued")
 			btnSwap.BackgroundColor3 = Color3.fromRGB(14, 165, 233)
 		else
-			btnSwap.Text = Localization.t(lang, "btn_swap")
+			btnSwap.Text = "⇄ " .. Localization.t(lang, "btn_swap")
 			btnSwap.BackgroundColor3 = Color3.fromRGB(147, 51, 234)
 		end
 
@@ -1429,9 +1617,9 @@ function HudController.init(remotes: ClientRemotes)
 	end)
 	local function toggleLanguage()
 		lang = if lang == "en" then "vi" else "en"
-		btnSwap.Text = Localization.t(lang, "btn_swap")
-		btnShop.Text = Localization.t(lang, "btn_shop")
-		btnSettings.Text = Localization.t(lang, "btn_settings")
+		btnSwap.Text = "⇄ " .. Localization.t(lang, "btn_swap")
+		btnShop.Text = "🛒 " .. Localization.t(lang, "btn_shop")
+		btnSettings.Text = "⚙ " .. Localization.t(lang, "btn_settings")
 		btnSpecPrev.Text = Localization.t(lang, "spec_prev")
 		btnSpecNext.Text = Localization.t(lang, "spec_next")
 		helpText.Text = actionLabel("help_body")
@@ -1466,6 +1654,7 @@ function HudController.init(remotes: ClientRemotes)
 		top.Visible = true
 		banner.Visible = true
 		dock.Visible = true
+		relayout()
 		if lastState then
 			renderState(lastState)
 		end
@@ -1505,8 +1694,18 @@ function HudController.init(remotes: ClientRemotes)
 		end
 	end)
 
-	-- Camera quay chậm quanh Tượng Vàng ở màn hình Title + nội suy mượt cooldown overlay
+	-- Camera quay chậm quanh Tượng Vàng ở màn hình Title + xoay 3D skin preview + nội suy cooldown overlay
+	local skinSpinAngle = 0
 	RunService.Heartbeat:Connect(function(dt: number)
+		if shop.Visible and activeTab == "skins" and not EffectsAndAudioController.isReduceMotion() then
+			skinSpinAngle += dt * 0.9
+			local rot = CFrame.Angles(0, skinSpinAngle, 0)
+			for _, m in ipairs(skinPreviewModels) do
+				if m.Parent ~= nil then
+					m:PivotTo(rot)
+				end
+			end
+		end
 		if inTitle then
 			refreshTitleTexts()
 			local cam = Workspace.CurrentCamera

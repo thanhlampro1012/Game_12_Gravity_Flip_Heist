@@ -26,7 +26,7 @@ REQUIRED_FILES = [
     "src/server/GuardAIService.luau", "src/server/LeaderboardService.luau", "src/server/BadgeAchievementService.luau",
     "src/server/AnalyticsBridge.luau", "src/server/HeistRoundService.luau", "src/server/init.server.luau",
     "src/client/EffectsAndAudioController.luau", "src/client/GravityController.luau", "src/client/WaypointController.luau",
-    "src/client/HudController.luau", "src/client/init.client.luau",
+    "src/client/HudLayout.luau", "src/client/HudController.luau", "src/client/init.client.luau",
     "tools/build_roblox_artifacts.py", "tools/verify_project.py",
 ]
 
