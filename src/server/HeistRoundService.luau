@@ -610,6 +610,7 @@ local function syncPlayer(plr: Player)
 		playerData = {
 			coins = prof.coins,
 			persistent = DataProfileService.canPersist(plr),
+			loaded = DataProfileService.isReady(plr),
 			role = playerRole[uid] or "THIEF",
 			gravityDir = playerGrav[uid] or "DOWN",
 			flipCooldown = math.max(0, math.ceil((playerFlipCd[uid] or 0) * 10) / 10),

@@ -6,6 +6,12 @@ export type Lang = "en" | "vi"
 
 local STRINGS: { [string]: { en: string, vi: string } } = {
 	temporary_session = { en = "NOT SAVED", vi = "KHÔNG LƯU" },
+	title_name = { en = "GRAVITY FLIP HEIST", vi = "PHI VỤ ĐẢO TRỌNG LỰC" },
+	title_sub = { en = "Flip floor & ceiling. Hack 3 terminals. Steal the Golden Relic.", vi = "Đảo sàn & trần. Hack 3 trạm. Trộm Tượng Vàng." },
+	title_loading = { en = "Loading profile...", vi = "Đang tải hồ sơ..." },
+	title_ready = { en = "Profile ready!", vi = "Hồ sơ sẵn sàng!" },
+	btn_play = { en = "PLAY", vi = "VÀO CHƠI" },
+	title_lang_btn = { en = "LANG: EN", vi = "NGÔN NGỮ: VI" },
 	btn_decoy = { en = "LURE [E]", vi = "ĐÁNH LẠC HƯỚNG [E]" },
 	btn_interact = { en = "INTERACT [E]", vi = "TƯƠNG TÁC [E]" },
 	wp_decoy = { en = "Lure bots", vi = "Dụ robot" },

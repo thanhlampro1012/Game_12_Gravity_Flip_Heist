@@ -10,6 +10,7 @@ local EffectsAndAudioController = require(script.Parent:WaitForChild("EffectsAnd
 local GravityController = {}
 
 local fullCameraFlip = false
+local cameraOverride = false
 local charConns: { RBXScriptConnection } = {}
 local activeChar: Model? = nil
 local ceilingVel: LinearVelocity? = nil
@@ -96,6 +97,10 @@ function GravityController.isFullCameraFlip(): boolean
 	return fullCameraFlip
 end
 
+function GravityController.setCameraOverride(enabled: boolean)
+	cameraOverride = enabled
+end
+
 function GravityController.init()
 	local plr = Players.LocalPlayer
 	if plr.Character then
@@ -149,7 +154,7 @@ function GravityController.init()
 			local alpha = math.clamp(dt * 10, 0, 1)
 			currentRoll = currentRoll + (targetRoll - currentRoll) * alpha
 		end
-		if math.abs(currentRoll) > 0.001 then
+		if not cameraOverride and math.abs(currentRoll) > 0.001 then
 			local cam = Workspace.CurrentCamera
 			if cam and cam.CameraType == Enum.CameraType.Custom then
 				cam.CFrame = cam.CFrame * CFrame.Angles(0, 0, currentRoll)

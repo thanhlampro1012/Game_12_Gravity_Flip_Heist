@@ -47,6 +47,7 @@ export type RoundSummary = {
 export type PlayerSnapshot = {
 	coins: number,
 	persistent: boolean,
+	loaded: boolean,
 	role: TeamRole,
 	gravityDir: GravityDir,
 	flipCooldown: number,

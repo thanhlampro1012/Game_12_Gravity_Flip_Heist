@@ -82,6 +82,13 @@ mk("HeliBody", Vector3.new(7, 3.5, 12), Vector3.new(34, 9.5, 35), Color3.fromRGB
 mk("HeliCockpit", Vector3.new(6.2, 2.4, 4), Vector3.new(34, 9.8, 28.5), Color3.fromRGB(56, 189, 248), Enum.Material.Glass, false, 0.35, "Helicopter")
 mk("HeliTail", Vector3.new(1.6, 1.8, 7), Vector3.new(34, 10, 41.5), Color3.fromRGB(51, 65, 85), Enum.Material.Metal, false, 0, "Helicopter")
 mk("HeliRotor", Vector3.new(15, 0.3, 1.1), Vector3.new(34, 12.2, 34.5), Color3.fromRGB(34, 197, 94), Enum.Material.Neon, false, 0, "HeliRotor")
+mk("LobbyDeckFloor", Vector3.new(22, 0.4, 14), Vector3.new(0, 0.2, 36), Color3.fromRGB(30, 58, 138), Enum.Material.Glass, true, 0.25, "LobbyDeck")
+mk("LobbyGlassRailNW", Vector3.new(7, 3.4, 0.4), Vector3.new(-7.5, 1.9, 29.2), Color3.fromRGB(56, 189, 248), Enum.Material.Glass, true, 0.45, "LobbyDeck")
+mk("LobbyGlassRailNE", Vector3.new(7, 3.4, 0.4), Vector3.new(7.5, 1.9, 29.2), Color3.fromRGB(56, 189, 248), Enum.Material.Glass, true, 0.45, "LobbyDeck")
+mk("LobbyTrimNeon", Vector3.new(22, 0.25, 0.4), Vector3.new(0, 0.45, 29.2), Color3.fromRGB(168, 85, 247), Enum.Material.Neon, false, 0, "LobbyDeck")
+mk("LobbyArchL", Vector3.new(0.8, 7.5, 0.8), Vector3.new(-10.6, 3.95, 29.2), Color3.fromRGB(168, 85, 247), Enum.Material.Neon, false, 0, "LobbyDeck")
+mk("LobbyArchR", Vector3.new(0.8, 7.5, 0.8), Vector3.new(10.6, 3.95, 29.2), Color3.fromRGB(168, 85, 247), Enum.Material.Neon, false, 0, "LobbyDeck")
+mk("LobbyArchTop", Vector3.new(22, 0.8, 0.8), Vector3.new(0, 7.5, 29.2), Color3.fromRGB(56, 189, 248), Enum.Material.Neon, false, 0, "LobbyDeck")
 
 local spawn = Instance.new("SpawnLocation")
 spawn.Name = "HeistSpawn"

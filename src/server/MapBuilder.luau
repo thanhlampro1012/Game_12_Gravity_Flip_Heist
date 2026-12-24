@@ -77,6 +77,10 @@ local function decorateMapLighting(folder: Folder, spec: MapSpec)
 	if cage and cage:IsA("BasePart") then
 		ensurePointLight(cage, "CageLight", Color3.fromRGB(239, 68, 68), 18, 1.1)
 	end
+	local lobbyArch = folder:FindFirstChild("LobbyArchTop")
+	if lobbyArch and lobbyArch:IsA("BasePart") then
+		ensurePointLight(lobbyArch, "LobbyDeckLight", Color3.fromRGB(56, 189, 248), 20, 1.0)
+	end
 end
 
 function MapBuilder.buildMap(mapId: string): (Folder, MapSpec)

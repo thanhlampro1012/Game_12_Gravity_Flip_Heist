@@ -139,6 +139,13 @@ local MUSEUM_PARTS: { PartSpec } = {
 	mkPart("HeliCockpit", Vector3.new(6.2, 2.4, 4), Vector3.new(34, 9.8, 28.5), Color3.fromRGB(56, 189, 248), Enum.Material.Glass, false, 0.35, { Role = "Helicopter" }),
 	mkPart("HeliTail", Vector3.new(1.6, 1.8, 7), Vector3.new(34, 10, 41.5), Color3.fromRGB(51, 65, 85), Enum.Material.Metal, false, 0, { Role = "Helicopter" }),
 	mkPart("HeliRotor", Vector3.new(15, 0.3, 1.1), Vector3.new(34, 12.2, 34.5), Color3.fromRGB(34, 197, 94), Enum.Material.Neon, false, 0, { Role = "HeliRotor" }),
+	mkPart("LobbyDeckFloor", Vector3.new(22, 0.4, 14), Vector3.new(0, 0.2, 36), Color3.fromRGB(30, 58, 138), Enum.Material.Glass, true, 0.25, { Role = "LobbyDeck" }),
+	mkPart("LobbyGlassRailNW", Vector3.new(7, 3.4, 0.4), Vector3.new(-7.5, 1.9, 29.2), Color3.fromRGB(56, 189, 248), Enum.Material.Glass, true, 0.45, { Role = "LobbyDeck" }),
+	mkPart("LobbyGlassRailNE", Vector3.new(7, 3.4, 0.4), Vector3.new(7.5, 1.9, 29.2), Color3.fromRGB(56, 189, 248), Enum.Material.Glass, true, 0.45, { Role = "LobbyDeck" }),
+	mkPart("LobbyTrimNeon", Vector3.new(22, 0.25, 0.4), Vector3.new(0, 0.45, 29.2), Color3.fromRGB(168, 85, 247), Enum.Material.Neon, false, 0, { Role = "LobbyDeck" }),
+	mkPart("LobbyArchL", Vector3.new(0.8, 7.5, 0.8), Vector3.new(-10.6, 3.95, 29.2), Color3.fromRGB(168, 85, 247), Enum.Material.Neon, false, 0, { Role = "LobbyDeck" }),
+	mkPart("LobbyArchR", Vector3.new(0.8, 7.5, 0.8), Vector3.new(10.6, 3.95, 29.2), Color3.fromRGB(168, 85, 247), Enum.Material.Neon, false, 0, { Role = "LobbyDeck" }),
+	mkPart("LobbyArchTop", Vector3.new(22, 0.8, 0.8), Vector3.new(0, 7.5, 29.2), Color3.fromRGB(56, 189, 248), Enum.Material.Neon, false, 0, { Role = "LobbyDeck" }),
 	mkSpawn("HeistSpawn", Vector3.new(8, 1, 8), Vector3.new(0, 0.5, 34), Color3.fromRGB(168, 85, 247)),
 	-- END_MAP_PARTS:museum
 }
@@ -185,6 +192,13 @@ local ORBITAL_PARTS: { PartSpec } = {
 	mkPart("PatrolLaser", Vector3.new(44, 0.5, 0.5), Vector3.new(0, 6, -16), Color3.fromRGB(249, 115, 22), Enum.Material.Neon, false, 0, { Role = "PatrolLaser" }),
 	mkPart("GuardBot", Vector3.new(3.5, 6, 3.5), Vector3.new(-16, 3, -12), Color3.fromRGB(249, 115, 22), Enum.Material.Metal, false, 0, { Role = "GuardBot" }),
 	mkPart("GuardBotEye", Vector3.new(2.2, 0.8, 0.5), Vector3.new(-16, 4.6, -10.1), Color3.fromRGB(56, 189, 248), Enum.Material.Neon, false, 0, { Role = "GuardEye" }),
+	mkPart("LobbyDeckFloor", Vector3.new(22, 0.4, 14), Vector3.new(0, 0.2, 40), Color3.fromRGB(30, 58, 138), Enum.Material.Glass, true, 0.25, { Role = "LobbyDeck" }),
+	mkPart("LobbyGlassRailNW", Vector3.new(7, 3.4, 0.4), Vector3.new(-7.5, 1.9, 33.2), Color3.fromRGB(56, 189, 248), Enum.Material.Glass, true, 0.45, { Role = "LobbyDeck" }),
+	mkPart("LobbyGlassRailNE", Vector3.new(7, 3.4, 0.4), Vector3.new(7.5, 1.9, 33.2), Color3.fromRGB(56, 189, 248), Enum.Material.Glass, true, 0.45, { Role = "LobbyDeck" }),
+	mkPart("LobbyTrimNeon", Vector3.new(22, 0.25, 0.4), Vector3.new(0, 0.45, 33.2), Color3.fromRGB(168, 85, 247), Enum.Material.Neon, false, 0, { Role = "LobbyDeck" }),
+	mkPart("LobbyArchL", Vector3.new(0.8, 7.5, 0.8), Vector3.new(-10.6, 3.95, 33.2), Color3.fromRGB(168, 85, 247), Enum.Material.Neon, false, 0, { Role = "LobbyDeck" }),
+	mkPart("LobbyArchR", Vector3.new(0.8, 7.5, 0.8), Vector3.new(10.6, 3.95, 33.2), Color3.fromRGB(168, 85, 247), Enum.Material.Neon, false, 0, { Role = "LobbyDeck" }),
+	mkPart("LobbyArchTop", Vector3.new(22, 0.8, 0.8), Vector3.new(0, 7.5, 33.2), Color3.fromRGB(56, 189, 248), Enum.Material.Neon, false, 0, { Role = "LobbyDeck" }),
 	mkSpawn("HeistSpawn", Vector3.new(8, 1, 8), Vector3.new(0, 0.5, 38), Color3.fromRGB(56, 189, 248)),
 }
 

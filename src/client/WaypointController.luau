@@ -1,6 +1,7 @@
 --!strict
 -- Hiển thị điểm đánh dấu 3D cho trạm hack, tượng vàng, lồng giam và bãi đáp
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
@@ -110,6 +111,28 @@ local function setBeaconState(lbl: TextLabel?, visible: boolean, text: string?, 
 	end
 end
 
+local function getPlayerPos(): Vector3?
+	local char = Players.LocalPlayer.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+	if hrp and hrp:IsA("BasePart") then
+		return hrp.Position
+	end
+	return nil
+end
+
+local function withDist(lbl: TextLabel?, text: string, myPos: Vector3?): string
+	if not (lbl and myPos) then
+		return text
+	end
+	local bb = lbl.Parent
+	local part = if bb then bb.Parent else nil
+	if part and part:IsA("BasePart") then
+		local dist = math.floor((part.Position - myPos).Magnitude + 0.5)
+		return text .. " · " .. tostring(dist) .. "m"
+	end
+	return text
+end
+
 function WaypointController.update(st: StatePayload, lang: Lang)
 	local folder = Workspace:FindFirstChild(GameConfig.MAP_FOLDER_NAME)
 	if not (folder and folder:IsA("Folder")) then
@@ -117,6 +140,7 @@ function WaypointController.update(st: StatePayload, lang: Lang)
 	end
 	ensureAttached(folder)
 
+	local myPos = getPlayerPos()
 	local isGuard = st.playerData.role == "GUARD"
 	local activePlay = st.phase == "INFILTRATE" or st.phase == "ESCAPE"
 
@@ -125,12 +149,12 @@ function WaypointController.update(st: StatePayload, lang: Lang)
 		if not activePlay then
 			setBeaconState(lbl, false, nil, nil)
 		elseif st.phase == "ESCAPE" then
-			setBeaconState(lbl, not isGuard and not tm.hacked, Localization.t(lang, "wp_decoy"), Color3.fromRGB(251, 191, 36))
+			setBeaconState(lbl, not isGuard and not tm.hacked, withDist(lbl, Localization.t(lang, "wp_decoy"), myPos), Color3.fromRGB(251, 191, 36))
 		elseif tm.hacked then
-			setBeaconState(lbl, not isGuard, "✓ " .. Localization.t(lang, "wp_hacked"), Color3.fromRGB(74, 222, 128))
+			setBeaconState(lbl, not isGuard, withDist(lbl, "✓ " .. Localization.t(lang, "wp_hacked"), myPos), Color3.fromRGB(74, 222, 128))
 		elseif isGuard then
 			if tm.progress > 0 then
-				setBeaconState(lbl, true, "! " .. Localization.t(lang, "wp_alert_hack") .. " " .. tostring(math.floor(tm.progress)) .. "%", Color3.fromRGB(248, 113, 113))
+				setBeaconState(lbl, true, withDist(lbl, "! " .. Localization.t(lang, "wp_alert_hack") .. " " .. tostring(math.floor(tm.progress)) .. "%", myPos), Color3.fromRGB(248, 113, 113))
 			else
 				setBeaconState(lbl, false, nil, nil)
 			end
@@ -138,26 +162,26 @@ function WaypointController.update(st: StatePayload, lang: Lang)
 			local arrow = if tm.onCeiling then "↑ " .. Localization.t(lang, "wp_ceil") else "↓ " .. Localization.t(lang, "wp_floor")
 			local pct = math.floor(tm.progress)
 			local col = if tm.onCeiling then Color3.fromRGB(56, 189, 248) else Color3.fromRGB(192, 132, 252)
-			setBeaconState(lbl, true, arrow .. " · " .. tostring(pct) .. "%", col)
+			setBeaconState(lbl, true, withDist(lbl, arrow .. " · " .. tostring(pct) .. "%", myPos), col)
 		end
 	end
 
 	setBeaconState(
 		relicLabel,
 		st.phase == "ESCAPE" and not st.relicExtracted,
-		Localization.t(lang, "wp_relic"),
+		withDist(relicLabel, Localization.t(lang, "wp_relic"), myPos),
 		Color3.fromRGB(250, 204, 21)
 	)
 	setBeaconState(
 		helipadLabel,
 		st.phase == "ESCAPE" and not isGuard,
-		Localization.t(lang, "wp_helipad"),
+		withDist(helipadLabel, Localization.t(lang, "wp_helipad"), myPos),
 		Color3.fromRGB(74, 222, 128)
 	)
 	setBeaconState(
 		cageLabel,
 		activePlay and st.capturedThiefCount > 0 and not isGuard,
-		Localization.t(lang, "wp_rescue"),
+		withDist(cageLabel, Localization.t(lang, "wp_rescue"), myPos),
 		Color3.fromRGB(248, 113, 113)
 	)
 end

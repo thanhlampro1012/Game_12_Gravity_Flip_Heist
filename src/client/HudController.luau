@@ -207,6 +207,41 @@ function HudController.init(remotes: ClientRemotes)
 	local btnShop = mkBtn(top, "ShopBtn", Localization.t(lang, "btn_shop"), UDim2.new(0, 52, 0, 40), UDim2.new(1, -116, 0, 5), THEME.amber)
 	local btnSettings = mkBtn(top, "SettingsBtn", Localization.t(lang, "btn_settings"), UDim2.new(0, 56, 0, 40), UDim2.new(1, -60, 0, 5), THEME.surfaceAlt)
 
+	local function mkRedDot(parent: GuiObject): Frame
+		local d = Instance.new("Frame")
+		d.Name = "RedDot"
+		d.AnchorPoint = Vector2.new(1, 0)
+		d.Position = UDim2.new(1, -3, 0, 3)
+		d.Size = UDim2.fromOffset(10, 10)
+		d.BackgroundColor3 = Color3.fromRGB(239, 68, 68)
+		d.BorderSizePixel = 0
+		d.Visible = false
+		d.ZIndex = 12
+		d.Parent = parent
+		corner(d, 99)
+		stroke(d, Color3.fromRGB(255, 255, 255), 1.2)
+		return d
+	end
+
+	local function mkCdFill(parent: GuiObject): Frame
+		parent.ClipsDescendants = true
+		local f = Instance.new("Frame")
+		f.Name = "CdFill"
+		f.AnchorPoint = Vector2.new(0, 1)
+		f.Position = UDim2.new(0, 0, 1, 0)
+		f.Size = UDim2.new(1, 0, 0, 0)
+		f.BackgroundColor3 = Color3.fromRGB(10, 10, 18)
+		f.BackgroundTransparency = 0.52
+		f.BorderSizePixel = 0
+		f.Visible = false
+		f.ZIndex = 2
+		f.Parent = parent
+		corner(f, 8)
+		return f
+	end
+
+	local shopDot = mkRedDot(btnShop)
+
 	local banner = Instance.new("TextLabel")
 	banner.AnchorPoint = Vector2.new(0.5, 0)
 	banner.Position = UDim2.new(0.5, 0, 0, 62)
@@ -292,10 +327,18 @@ function HudController.init(remotes: ClientRemotes)
 	toastMax.MaxSize = Vector2.new(480, 32)
 	toastMax.Parent = toast
 
-	local toastSeq = 0
-	local function showToast(msg: string)
-		toastSeq += 1
-		local mySeq = toastSeq
+	local toastQueue: { string } = {}
+	local toastBusy = false
+	local function pumpToast()
+		if toastBusy then
+			return
+		end
+		local msg = table.remove(toastQueue, 1)
+		if not msg then
+			toast.Visible = false
+			return
+		end
+		toastBusy = true
 		toast.Text = msg
 		if EffectsAndAudioController.isReduceMotion() then
 			toast.Position = UDim2.new(0.5, 0, 0, 120)
@@ -307,11 +350,21 @@ function HudController.init(remotes: ClientRemotes)
 				Position = UDim2.new(0.5, 0, 0, 120),
 			}):Play()
 		end
-		task.delay(2.8, function()
-			if toastSeq == mySeq then
-				toast.Visible = false
-			end
+		task.delay(if #toastQueue > 0 then 1.5 else 2.6, function()
+			toastBusy = false
+			pumpToast()
 		end)
+	end
+	local function showToast(msg: string)
+		local last = toastQueue[#toastQueue]
+		if (last and last == msg) or (toastBusy and toast.Text == msg and #toastQueue == 0) then
+			return
+		end
+		table.insert(toastQueue, msg)
+		while #toastQueue > 4 do
+			table.remove(toastQueue, 1)
+		end
+		pumpToast()
 	end
 
 	-- Bottom Dock gọn giữa đáy để tránh thumbstick trái & nút Jump phải trên Mobile
@@ -335,6 +388,8 @@ function HudController.init(remotes: ClientRemotes)
 	local btnAct = mkBtn(dock, "ActBtn", actionLabel("btn_hack"), UDim2.new(0.46, 0, 0, 44), UDim2.new(0.515, 0, 0, 6), Color3.fromRGB(14, 165, 233))
 	local btnStorm = mkBtn(dock, "StormBtn", actionLabel("btn_storm_r"), UDim2.new(0.3, 0, 0, 44), UDim2.new(0.68, 0, 0, 6), Color3.fromRGB(126, 34, 206))
 	btnStorm.Visible = false
+	local flipCdFill = mkCdFill(btnFlip)
+	local stormCdFill = mkCdFill(btnStorm)
 
 	-- Thanh Spectate
 	local specBar = Instance.new("Frame")
@@ -486,7 +541,9 @@ function HudController.init(remotes: ClientRemotes)
 	local currentRole = "THIEF"
 	local currentGrav = "DOWN"
 	local currentFlipCd = 0
+	local flipCdMax = GameConfig.FLIP_BASE_COOLDOWN
 	local currentStormCd = 0
+	local stormCdMax = GameConfig.STORM_COOLDOWN_SEC
 	local currentCaptured = false
 	local currentEliminated = false
 	local currentSpectating = false
@@ -496,12 +553,111 @@ function HudController.init(remotes: ClientRemotes)
 	local specTargets: { SpectateTarget } = {}
 	local activeTab: ShopTab = "upgrades"
 
+	local inTitle = true
+	local profileLoaded = false
+	local titleAngle = 0.55
+	local titleOpenedAt = os.clock()
+
 	local lastState: StatePayload? = nil
 	local lastStormAtm = false
+
+	-- Title / Loading Overlay (chờ hồ sơ loaded trước khi vào trận)
+	top.Visible = false
+	banner.Visible = false
+	dock.Visible = false
+	statusMeter.Visible = false
+	GravityController.setCameraOverride(true)
+
+	local titleOverlay = Instance.new("Frame")
+	titleOverlay.Name = "TitleOverlay"
+	titleOverlay.Size = UDim2.fromScale(1, 1)
+	titleOverlay.BackgroundColor3 = THEME.bgDark
+	titleOverlay.BackgroundTransparency = 0.30
+	titleOverlay.BorderSizePixel = 0
+	titleOverlay.ZIndex = 60
+	titleOverlay.Parent = gui
+
+	local titleCard = Instance.new("Frame")
+	titleCard.Name = "TitleCard"
+	titleCard.AnchorPoint = Vector2.new(0.5, 0.5)
+	titleCard.Position = UDim2.fromScale(0.5, 0.5)
+	titleCard.Size = UDim2.new(0.9, 0, 0, 260)
+	titleCard.BackgroundColor3 = THEME.bgDark
+	titleCard.BackgroundTransparency = 0.08
+	titleCard.ZIndex = 61
+	titleCard.Parent = titleOverlay
+	corner(titleCard, 16)
+	stroke(titleCard, THEME.violet, 2)
+	addPanelGradient(titleCard, THEME.surface, THEME.bgDark)
+	local tcMax = Instance.new("UISizeConstraint")
+	tcMax.MaxSize = Vector2.new(420, 270)
+	tcMax.Parent = titleCard
+
+	local lblTitleName = Instance.new("TextLabel")
+	lblTitleName.Size = UDim2.new(1, -28, 0, 44)
+	lblTitleName.Position = UDim2.new(0, 14, 0, 22)
+	lblTitleName.BackgroundTransparency = 1
+	lblTitleName.TextColor3 = THEME.goldSoft
+	lblTitleName.Font = Enum.Font.GothamBlack
+	lblTitleName.TextScaled = true
+	lblTitleName.Text = Localization.t(lang, "title_name")
+	lblTitleName.ZIndex = 62
+	lblTitleName.Parent = titleCard
+	addTextLimit(lblTitleName, 18, 28)
+
+	local lblTitleSub = Instance.new("TextLabel")
+	lblTitleSub.Size = UDim2.new(1, -32, 0, 44)
+	lblTitleSub.Position = UDim2.new(0, 16, 0, 72)
+	lblTitleSub.BackgroundTransparency = 1
+	lblTitleSub.TextColor3 = THEME.textSub
+	lblTitleSub.Font = Enum.Font.GothamMedium
+	lblTitleSub.TextWrapped = true
+	lblTitleSub.TextScaled = true
+	lblTitleSub.Text = Localization.t(lang, "title_sub")
+	lblTitleSub.ZIndex = 62
+	lblTitleSub.Parent = titleCard
+	addTextLimit(lblTitleSub, 11, 15)
+
+	local lblTitleStatus = Instance.new("TextLabel")
+	lblTitleStatus.Size = UDim2.new(1, -32, 0, 24)
+	lblTitleStatus.Position = UDim2.new(0, 16, 0, 124)
+	lblTitleStatus.BackgroundTransparency = 1
+	lblTitleStatus.TextColor3 = THEME.cyan
+	lblTitleStatus.Font = Enum.Font.GothamBold
+	lblTitleStatus.TextScaled = true
+	lblTitleStatus.Text = Localization.t(lang, "title_loading")
+	lblTitleStatus.ZIndex = 62
+	lblTitleStatus.Parent = titleCard
+	addTextLimit(lblTitleStatus, 10, 14)
+
+	local btnPlay = mkBtn(titleCard, "PlayBtn", Localization.t(lang, "btn_play"), UDim2.new(0.62, 0, 0, 46), UDim2.new(0.19, 0, 0, 156), THEME.emerald)
+	btnPlay.ZIndex = 62
+	btnPlay.BackgroundTransparency = 0.45
+	btnPlay.AutoButtonColor = false
+
+	local btnTitleLang = mkBtn(titleCard, "TitleLangBtn", Localization.t(lang, "title_lang_btn"), UDim2.new(0.46, 0, 0, 38), UDim2.new(0.27, 0, 0, 210), THEME.surfaceAlt)
+	btnTitleLang.ZIndex = 62
+
+	local function refreshTitleTexts()
+		local ready = profileLoaded or (os.clock() - titleOpenedAt >= 5)
+		lblTitleName.Text = Localization.t(lang, "title_name")
+		lblTitleSub.Text = Localization.t(lang, "title_sub")
+		lblTitleStatus.Text = Localization.t(lang, if ready then "title_ready" else "title_loading")
+		lblTitleStatus.TextColor3 = if ready then THEME.emerald else THEME.cyan
+		btnPlay.Text = Localization.t(lang, "btn_play")
+		btnPlay.BackgroundTransparency = if ready then 0 else 0.45
+		btnPlay.BackgroundColor3 = if ready then THEME.emerald else THEME.surfaceAlt
+		btnTitleLang.Text = Localization.t(lang, "title_lang_btn")
+	end
+	refreshTitleTexts()
 	local cdSmoothAccum = 0.0
 	local stormSmoothAccum = 0.0
 
 	local function applySpectateCamera()
+		if inTitle then
+			specBar.Visible = false
+			return
+		end
 		local cam = Workspace.CurrentCamera
 		if not cam then
 			return
@@ -632,6 +788,7 @@ function HudController.init(remotes: ClientRemotes)
 	local btnTabSkins = mkBtn(tabRow, "TabSkins", Localization.t(lang, "tab_skins"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.253, 0, 0, 0), THEME.surface)
 	local btnTabPass = mkBtn(tabRow, "TabPass", Localization.t(lang, "tab_passes"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.506, 0, 0, 0), THEME.surface)
 	local btnTabGifts = mkBtn(tabRow, "TabGifts", Localization.t(lang, "tab_gifts"), UDim2.new(0.24, 0, 1, 0), UDim2.new(0.759, 0, 0, 0), THEME.surface)
+	local giftsTabDot = mkRedDot(btnTabGifts)
 	local showPasses = MonetizationConfig.canUseStudioFreeTest() or (MonetizationConfig.SALES_ENABLED and MonetizationConfig.isLiveReady())
 	btnTabPass.Visible = showPasses
 	if not showPasses then
@@ -1010,7 +1167,7 @@ function HudController.init(remotes: ClientRemotes)
 			return
 		end
 		local tut = st.playerData.tutorial
-		if not tut.completed and not st.playerData.spectating and st.phase ~= "ROUND_SUMMARY" and not isAnyModalOpen() then
+		if not inTitle and not tut.completed and not st.playerData.spectating and st.phase ~= "ROUND_SUMMARY" and not isAnyModalOpen() then
 			tutBox.Visible = true
 			tutTitle.Text = Localization.t(lang, "tut_title")
 			btnTutSkip.Text = Localization.t(lang, "tut_skip")
@@ -1027,6 +1184,23 @@ function HudController.init(remotes: ClientRemotes)
 		end
 	end
 
+	local function updateCdFills()
+		if currentFlipCd > 0.05 then
+			flipCdFill.Visible = true
+			flipCdFill.Size = UDim2.new(1, 0, math.clamp(currentFlipCd / math.max(0.1, flipCdMax), 0, 1), 0)
+		else
+			flipCdFill.Visible = false
+			flipCdFill.Size = UDim2.new(1, 0, 0, 0)
+		end
+		if currentStormCd > 0.05 then
+			stormCdFill.Visible = true
+			stormCdFill.Size = UDim2.new(1, 0, math.clamp(currentStormCd / math.max(1, stormCdMax), 0, 1), 0)
+		else
+			stormCdFill.Visible = false
+			stormCdFill.Size = UDim2.new(1, 0, 0, 0)
+		end
+	end
+
 	local function renderFlipButtonVisual()
 		if isFlipLocked() then
 			btnFlip.Text = Localization.t(lang, "btn_locked")
@@ -1035,12 +1209,13 @@ function HudController.init(remotes: ClientRemotes)
 		elseif currentFlipCd > 0.05 then
 			btnFlip.Text = actionLabel("btn_flip") .. " (" .. tostring(math.ceil(currentFlipCd * 10) / 10) .. "s)"
 			btnFlip.BackgroundColor3 = Color3.fromRGB(147, 51, 234)
-			btnFlip.BackgroundTransparency = 0.35
+			btnFlip.BackgroundTransparency = 0.15
 		else
 			btnFlip.Text = actionLabel("btn_flip")
 			btnFlip.BackgroundColor3 = Color3.fromRGB(147, 51, 234)
 			btnFlip.BackgroundTransparency = 0
 		end
+		updateCdFills()
 	end
 
 	local function renderActionButton(st: StatePayload)
@@ -1096,6 +1271,24 @@ function HudController.init(remotes: ClientRemotes)
 		if lastStormAtm ~= st.gravityStormActive then
 			lastStormAtm = st.gravityStormActive
 			EffectsAndAudioController.setStormAtmosphere(st.gravityStormActive)
+		end
+
+		local hasGiftNotif = (not st.playerData.dailyClaimedToday)
+			or (not st.playerData.dailyQuestClaimed and st.playerData.dailyQuestProgress >= st.playerData.dailyQuestGoal)
+		shopDot.Visible = hasGiftNotif
+		giftsTabDot.Visible = hasGiftNotif
+
+		if inTitle then
+			statusMeter.Visible = false
+			summaryPanel.Visible = false
+			votePanel.Visible = false
+			tutBox.Visible = false
+			specBar.Visible = false
+			refreshTitleTexts()
+			refreshShop(st)
+			renderFlipButtonVisual()
+			renderActionButton(st)
+			return
 		end
 
 		if st.playerData.captured then
@@ -1234,7 +1427,7 @@ function HudController.init(remotes: ClientRemotes)
 		GravityController.setFullCameraFlip(not GravityController.isFullCameraFlip())
 		refreshSettingsTexts()
 	end)
-	btnSetLang.MouseButton1Click:Connect(function()
+	local function toggleLanguage()
 		lang = if lang == "en" then "vi" else "en"
 		btnSwap.Text = Localization.t(lang, "btn_swap")
 		btnShop.Text = Localization.t(lang, "btn_shop")
@@ -1244,19 +1437,55 @@ function HudController.init(remotes: ClientRemotes)
 		helpText.Text = actionLabel("help_body")
 		btnCloseHelp.Text = Localization.t(lang, "btn_close")
 		refreshSettingsTexts()
+		refreshTitleTexts()
 		if lastState then
 			renderState(lastState)
 		end
 		remotes.setLanguage:FireServer(lang)
+	end
+	btnSetLang.MouseButton1Click:Connect(toggleLanguage)
+	btnTitleLang.MouseButton1Click:Connect(toggleLanguage)
+
+	btnPlay.MouseButton1Click:Connect(function()
+		local ready = profileLoaded or (os.clock() - titleOpenedAt >= 5)
+		if not ready or not inTitle then
+			return
+		end
+		inTitle = false
+		titleOverlay.Visible = false
+		GravityController.setCameraOverride(false)
+		local cam = Workspace.CurrentCamera
+		if cam then
+			cam.CameraType = Enum.CameraType.Custom
+			local myChar = plr.Character
+			local myHum = if myChar then myChar:FindFirstChildOfClass("Humanoid") else nil
+			if myHum then
+				cam.CameraSubject = myHum
+			end
+		end
+		top.Visible = true
+		banner.Visible = true
+		dock.Visible = true
+		if lastState then
+			renderState(lastState)
+		end
 	end)
 
 	remotes.stateSync.OnClientEvent:Connect(function(payload: unknown)
 		local st = payload :: StatePayload
 		local prevGrav = currentGrav
 		lastState = st
+		if st.playerData.loaded then
+			profileLoaded = true
+		end
 		currentRole = st.playerData.role
 		currentGrav = st.playerData.gravityDir
 		currentFlipCd = st.playerData.flipCooldown
+		if currentFlipCd > 0.05 then
+			flipCdMax = math.max(flipCdMax, currentFlipCd)
+		else
+			flipCdMax = GameConfig.FLIP_BASE_COOLDOWN
+		end
 		currentStormCd = st.playerData.stormCooldown
 		currentCaptured = st.playerData.captured
 		currentEliminated = st.playerData.eliminated
@@ -1276,11 +1505,28 @@ function HudController.init(remotes: ClientRemotes)
 		end
 	end)
 
-	-- Nội suy hiển thị mượt flipCooldown & stormCooldown giữa các lần StateSync 1.0s
+	-- Camera quay chậm quanh Tượng Vàng ở màn hình Title + nội suy mượt cooldown overlay
 	RunService.Heartbeat:Connect(function(dt: number)
+		if inTitle then
+			refreshTitleTexts()
+			local cam = Workspace.CurrentCamera
+			if cam then
+				local mapFolder = Workspace:FindFirstChild(GameConfig.MAP_FOLDER_NAME)
+				local relic = if mapFolder then mapFolder:FindFirstChild("GoldenRelic") else nil
+				local center = if relic and relic:IsA("BasePart") then relic.Position else Vector3.new(0, 6, 0)
+				if not EffectsAndAudioController.isReduceMotion() then
+					titleAngle += dt * 0.18
+				else
+					titleAngle = 0.55
+				end
+				local camPos = center + Vector3.new(math.cos(titleAngle) * 34, 15, math.sin(titleAngle) * 34)
+				cam.CameraType = Enum.CameraType.Scriptable
+				cam.CFrame = CFrame.lookAt(camPos, center)
+			end
+		end
 		if currentFlipCd > 0 then
 			cdSmoothAccum += dt
-			if cdSmoothAccum >= 0.1 then
+			if cdSmoothAccum >= 0.05 then
 				currentFlipCd = math.max(0, currentFlipCd - cdSmoothAccum)
 				cdSmoothAccum = 0
 				renderFlipButtonVisual()
@@ -1288,9 +1534,10 @@ function HudController.init(remotes: ClientRemotes)
 		end
 		if currentStormCd > 0 then
 			stormSmoothAccum += dt
-			if stormSmoothAccum >= 0.25 then
+			if stormSmoothAccum >= 0.05 then
 				currentStormCd = math.max(0, currentStormCd - stormSmoothAccum)
 				stormSmoothAccum = 0
+				updateCdFills()
 				if lastState and currentRole == "GUARD" then
 					renderActionButton(lastState)
 				end
