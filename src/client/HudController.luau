@@ -826,7 +826,7 @@ function HudController.init(remotes: ClientRemotes)
 	end)
 
 	UserInputService.InputBegan:Connect(function(inputObj: InputObject, gameProcessed: boolean)
-		if gameProcessed then
+		if gameProcessed or inTitle then
 			return
 		end
 		if inputObj.KeyCode == Enum.KeyCode.Q then
@@ -1572,7 +1572,7 @@ function HudController.init(remotes: ClientRemotes)
 		refreshTutVisibility(lastState)
 	end)
 	UserInputService.InputBegan:Connect(function(inputObj: InputObject, gameProcessed: boolean)
-		if gameProcessed then
+		if gameProcessed or inTitle then
 			return
 		end
 		if inputObj.KeyCode == Enum.KeyCode.Escape and isAnyModalOpen() then
