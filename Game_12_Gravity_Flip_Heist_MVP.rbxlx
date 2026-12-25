@@ -5012,11 +5012,24 @@ local guardStore: OrderedDataStore? = nil
 local thiefBoardGui: SurfaceGui? = nil
 local guardBoardGui: SurfaceGui? = nil
 
+local MAX_NAME_CACHE = 500
 local nameCache: { [number]: string } = {}
+local nameCacheCount = 0
 local sessionThief: { [number]: RankEntry } = {}
 local sessionGuard: { [number]: RankEntry } = {}
 local pendingDirty: { [number]: { thief: number, guard: number } } = {}
 local refreshAccum = 0.0
+
+local function setCachedName(userId: number, displayName: string)
+	if nameCache[userId] == nil then
+		if nameCacheCount >= MAX_NAME_CACHE then
+			table.clear(nameCache)
+			nameCacheCount = 0
+		end
+		nameCacheCount += 1
+	end
+	nameCache[userId] = displayName
+end
 
 local function resolveName(userId: number): string
 	local cached = nameCache[userId]
@@ -5025,14 +5038,14 @@ local function resolveName(userId: number): string
 	end
 	local live = Players:GetPlayerByUserId(userId)
 	if live then
-		nameCache[userId] = live.DisplayName
+		setCachedName(userId, live.DisplayName)
 		return live.DisplayName
 	end
 	local ok, fetched = pcall(function()
 		return Players:GetNameFromUserIdAsync(userId)
 	end)
 	if ok and type(fetched) == "string" then
-		nameCache[userId] = fetched :: string
+		setCachedName(userId, fetched :: string)
 		return fetched :: string
 	end
 	return "Player_" .. tostring(userId)
@@ -5561,7 +5574,12 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 			end
 			return
 		end
-		MarketplaceService:PromptGamePassPurchase(plr, spec.assetId)
+		local okPrompt, promptErr = pcall(function()
+			MarketplaceService:PromptGamePassPurchase(plr, spec.assetId)
+		end)
+		if not okPrompt then
+			warn("[MonetizationService] PromptGamePassPurchase failed:", promptErr)
+		end
 	elseif kind == "product" then
 		local prod = MonetizationConfig.DEV_PRODUCTS[key]
 		if not prod then
@@ -5576,7 +5594,12 @@ function MonetizationService.handleRequest(plr: Player, kind: string, key: strin
 			end
 			return
 		end
-		MarketplaceService:PromptProductPurchase(plr, prod.assetId)
+		local okPrompt, promptErr = pcall(function()
+			MarketplaceService:PromptProductPurchase(plr, prod.assetId)
+		end)
+		if not okPrompt then
+			warn("[MonetizationService] PromptProductPurchase failed:", promptErr)
+		end
 	end
 end
 
@@ -7208,6 +7231,7 @@ function HudController.init(remotes: ClientRemotes)
 	titleOverlay.BackgroundColor3 = THEME.bgDark
 	titleOverlay.BackgroundTransparency = 0.30
 	titleOverlay.BorderSizePixel = 0
+	titleOverlay.Active = true
 	titleOverlay.ZIndex = 60
 	titleOverlay.Parent = gui
 
@@ -7215,7 +7239,7 @@ function HudController.init(remotes: ClientRemotes)
 	titleCard.Name = "TitleCard"
 	titleCard.AnchorPoint = Vector2.new(0.5, 0.5)
 	titleCard.Position = UDim2.fromScale(0.5, 0.5)
-	titleCard.Size = UDim2.new(0.9, 0, 0, 260)
+	titleCard.Size = UDim2.new(0.9, 0, 0, 268)
 	titleCard.BackgroundColor3 = THEME.bgDark
 	titleCard.BackgroundTransparency = 0.08
 	titleCard.ZIndex = 61
@@ -7224,7 +7248,7 @@ function HudController.init(remotes: ClientRemotes)
 	stroke(titleCard, THEME.violet, 2)
 	addPanelGradient(titleCard, THEME.surface, THEME.bgDark)
 	local tcMax = Instance.new("UISizeConstraint")
-	tcMax.MaxSize = Vector2.new(420, 270)
+	tcMax.MaxSize = Vector2.new(420, 280)
 	tcMax.Parent = titleCard
 
 	local lblTitleName = Instance.new("TextLabel")
@@ -7269,11 +7293,13 @@ function HudController.init(remotes: ClientRemotes)
 	btnPlay.BackgroundTransparency = 0.45
 	btnPlay.AutoButtonColor = false
 
-	local btnTitleLang = mkBtn(titleCard, "TitleLangBtn", Localization.t(lang, "title_lang_btn"), UDim2.new(0.46, 0, 0, 38), UDim2.new(0.27, 0, 0, 210), THEME.surfaceAlt)
+	local btnTitleLang = mkBtn(titleCard, "TitleLangBtn", Localization.t(lang, "title_lang_btn"), UDim2.new(0.46, 0, 0, 44), UDim2.new(0.27, 0, 0, 210), THEME.surfaceAlt)
 	btnTitleLang.ZIndex = 62
 
+	local titleReadyRendered = false
 	local function refreshTitleTexts()
 		local ready = profileLoaded or (os.clock() - titleOpenedAt >= 5)
+		titleReadyRendered = ready
 		lblTitleName.Text = Localization.t(lang, "title_name")
 		lblTitleSub.Text = Localization.t(lang, "title_sub")
 		lblTitleStatus.Text = Localization.t(lang, if ready then "title_ready" else "title_loading")
@@ -8248,7 +8274,9 @@ function HudController.init(remotes: ClientRemotes)
 			end
 		end
 		if inTitle then
-			refreshTitleTexts()
+			if not titleReadyRendered and (profileLoaded or (os.clock() - titleOpenedAt >= 5)) then
+				refreshTitleTexts()
+			end
 			local cam = Workspace.CurrentCamera
 			if cam then
 				local mapFolder = Workspace:FindFirstChild(GameConfig.MAP_FOLDER_NAME)

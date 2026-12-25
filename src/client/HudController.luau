@@ -667,6 +667,7 @@ function HudController.init(remotes: ClientRemotes)
 	titleOverlay.BackgroundColor3 = THEME.bgDark
 	titleOverlay.BackgroundTransparency = 0.30
 	titleOverlay.BorderSizePixel = 0
+	titleOverlay.Active = true
 	titleOverlay.ZIndex = 60
 	titleOverlay.Parent = gui
 
@@ -674,7 +675,7 @@ function HudController.init(remotes: ClientRemotes)
 	titleCard.Name = "TitleCard"
 	titleCard.AnchorPoint = Vector2.new(0.5, 0.5)
 	titleCard.Position = UDim2.fromScale(0.5, 0.5)
-	titleCard.Size = UDim2.new(0.9, 0, 0, 260)
+	titleCard.Size = UDim2.new(0.9, 0, 0, 268)
 	titleCard.BackgroundColor3 = THEME.bgDark
 	titleCard.BackgroundTransparency = 0.08
 	titleCard.ZIndex = 61
@@ -683,7 +684,7 @@ function HudController.init(remotes: ClientRemotes)
 	stroke(titleCard, THEME.violet, 2)
 	addPanelGradient(titleCard, THEME.surface, THEME.bgDark)
 	local tcMax = Instance.new("UISizeConstraint")
-	tcMax.MaxSize = Vector2.new(420, 270)
+	tcMax.MaxSize = Vector2.new(420, 280)
 	tcMax.Parent = titleCard
 
 	local lblTitleName = Instance.new("TextLabel")
@@ -728,11 +729,13 @@ function HudController.init(remotes: ClientRemotes)
 	btnPlay.BackgroundTransparency = 0.45
 	btnPlay.AutoButtonColor = false
 
-	local btnTitleLang = mkBtn(titleCard, "TitleLangBtn", Localization.t(lang, "title_lang_btn"), UDim2.new(0.46, 0, 0, 38), UDim2.new(0.27, 0, 0, 210), THEME.surfaceAlt)
+	local btnTitleLang = mkBtn(titleCard, "TitleLangBtn", Localization.t(lang, "title_lang_btn"), UDim2.new(0.46, 0, 0, 44), UDim2.new(0.27, 0, 0, 210), THEME.surfaceAlt)
 	btnTitleLang.ZIndex = 62
 
+	local titleReadyRendered = false
 	local function refreshTitleTexts()
 		local ready = profileLoaded or (os.clock() - titleOpenedAt >= 5)
+		titleReadyRendered = ready
 		lblTitleName.Text = Localization.t(lang, "title_name")
 		lblTitleSub.Text = Localization.t(lang, "title_sub")
 		lblTitleStatus.Text = Localization.t(lang, if ready then "title_ready" else "title_loading")
@@ -1707,7 +1710,9 @@ function HudController.init(remotes: ClientRemotes)
 			end
 		end
 		if inTitle then
-			refreshTitleTexts()
+			if not titleReadyRendered and (profileLoaded or (os.clock() - titleOpenedAt >= 5)) then
+				refreshTitleTexts()
+			end
 			local cam = Workspace.CurrentCamera
 			if cam then
 				local mapFolder = Workspace:FindFirstChild(GameConfig.MAP_FOLDER_NAME)

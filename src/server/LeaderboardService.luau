@@ -23,11 +23,24 @@ local guardStore: OrderedDataStore? = nil
 local thiefBoardGui: SurfaceGui? = nil
 local guardBoardGui: SurfaceGui? = nil
 
+local MAX_NAME_CACHE = 500
 local nameCache: { [number]: string } = {}
+local nameCacheCount = 0
 local sessionThief: { [number]: RankEntry } = {}
 local sessionGuard: { [number]: RankEntry } = {}
 local pendingDirty: { [number]: { thief: number, guard: number } } = {}
 local refreshAccum = 0.0
+
+local function setCachedName(userId: number, displayName: string)
+	if nameCache[userId] == nil then
+		if nameCacheCount >= MAX_NAME_CACHE then
+			table.clear(nameCache)
+			nameCacheCount = 0
+		end
+		nameCacheCount += 1
+	end
+	nameCache[userId] = displayName
+end
 
 local function resolveName(userId: number): string
 	local cached = nameCache[userId]
@@ -36,14 +49,14 @@ local function resolveName(userId: number): string
 	end
 	local live = Players:GetPlayerByUserId(userId)
 	if live then
-		nameCache[userId] = live.DisplayName
+		setCachedName(userId, live.DisplayName)
 		return live.DisplayName
 	end
 	local ok, fetched = pcall(function()
 		return Players:GetNameFromUserIdAsync(userId)
 	end)
 	if ok and type(fetched) == "string" then
-		nameCache[userId] = fetched :: string
+		setCachedName(userId, fetched :: string)
 		return fetched :: string
 	end
 	return "Player_" .. tostring(userId)
