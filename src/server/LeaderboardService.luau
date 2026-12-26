@@ -222,14 +222,15 @@ function LeaderboardService.attachToMap(mapFolder: Folder, mapSpec: MapSpec)
 end
 
 function LeaderboardService.init(mapFolder: Folder, mapSpec: MapSpec)
+	local suffix = if game:GetService("RunService"):IsStudio() then "_STUDIO" else ""
 	local ok1, ds1 = pcall(function()
-		return DataStoreService:GetOrderedDataStore("GFH_TopThieves_v1")
+		return DataStoreService:GetOrderedDataStore("GFH_TopThieves_v1" .. suffix)
 	end)
 	if ok1 then
 		thiefStore = ds1 :: OrderedDataStore
 	end
 	local ok2, ds2 = pcall(function()
-		return DataStoreService:GetOrderedDataStore("GFH_TopGuards_v1")
+		return DataStoreService:GetOrderedDataStore("GFH_TopGuards_v1" .. suffix)
 	end)
 	if ok2 then
 		guardStore = ds2 :: OrderedDataStore

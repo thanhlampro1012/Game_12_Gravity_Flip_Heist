@@ -63,6 +63,7 @@ local dirty: { [number]: boolean } = {}
 local lockOwned: { [number]: boolean } = {}
 local writing: { [number]: boolean } = {}
 local closing: { [number]: boolean } = {}
+local activeSaves = 0
 local store: DataStore? = nil
 local autosaveAccum = 0.0
 
@@ -321,6 +322,32 @@ function DataProfileService.loadPlayer(plr: Player): StoredProfile?
 	if not acquiredLock and not isStudio then
 		return nil
 	end
+	if plr.Parent == nil then
+		if acquiredLock and store then
+			local dsRef = store :: DataStore
+			local releaseKey = "u_" .. tostring(plr.UserId)
+			activeSaves += 1
+			task.spawn(function()
+				pcall(function()
+					dsRef:UpdateAsync(releaseKey, function(oldRaw: unknown)
+						if type(oldRaw) ~= "table" then
+							return nil
+						end
+						local oldTbl = oldRaw :: { [string]: unknown }
+						local oldLock = oldTbl.sessionLock
+						if type(oldLock) == "table" and (oldLock :: { jobId: unknown }).jobId == CURRENT_JOB_ID then
+							local nextTbl = table.clone(oldTbl)
+							nextTbl.sessionLock = nil
+							return nextTbl
+						end
+						return nil
+					end)
+				end)
+				activeSaves = math.max(0, activeSaves - 1)
+			end)
+		end
+		return nil
+	end
 	ensureDailyQuestCurrent(loaded)
 	profiles[plr.UserId] = loaded
 	dirty[plr.UserId] = false
@@ -556,34 +583,42 @@ local function snapshot(profile: StoredProfile): StoredProfile
 end
 
 -- Only the session that acquired this exact lock may write. Serialize saves and purchases.
-local function persist(userId: number, snap: StoredProfile, releaseLock: boolean): boolean
+-- Returns (savedOk, lockStolen): only suspend/kick when another server truly stole the lock,
+-- never clear lockOwned on transient network errors (otherwise the player gets locked out for 5 minutes).
+local function persist(userId: number, snap: StoredProfile, releaseLock: boolean): (boolean, boolean)
 	local ds = store
 	if not ds or not lockOwned[userId] or writing[userId] then
-		return false
+		return false, false
 	end
 	writing[userId] = true
+	activeSaves += 1
 	snap.sessionLock = if releaseLock then nil else { jobId = CURRENT_JOB_ID, lockedAt = os.time() }
+	local lockStolen = false
 	local ok, result = retryAsync(function()
+		lockStolen = false
 		return ds:UpdateAsync("u_" .. tostring(userId), function(raw: unknown)
 			if type(raw) ~= "table" then
+				lockStolen = true
 				return nil
 			end
 			local lock = (raw :: { [string]: unknown }).sessionLock
 			if type(lock) ~= "table" or (lock :: { jobId: unknown }).jobId ~= CURRENT_JOB_ID then
+				lockStolen = true
 				return nil
 			end
 			return snap
 		end)
 	end, 3)
+	activeSaves = math.max(0, activeSaves - 1)
 	writing[userId] = nil
 	if not ok or result == nil then
 		-- An ambiguous receipt write must never be overwritten by an older snapshot.
-		return false
+		return false, lockStolen
 	end
 	if releaseLock then
 		lockOwned[userId] = nil
 	end
-	return true
+	return true, false
 end
 
 local function suspend(userId: number)
@@ -610,9 +645,12 @@ function DataProfileService.savePlayer(userId: number, releaseLock: boolean?): b
 	end
 	-- Refresh the lock even if this player has been idle for the entire interval.
 	dirty[userId] = false
-	local saved = persist(userId, snapshot(profile), releaseLock == true)
-	if not saved and not releaseLock then
-		suspend(userId)
+	local saved, lockStolen = persist(userId, snapshot(profile), releaseLock == true)
+	if not saved then
+		dirty[userId] = true
+		if lockStolen and not releaseLock then
+			suspend(userId)
+		end
 	end
 	return saved
 end
@@ -633,8 +671,11 @@ function DataProfileService.commitReceipt(plr: Player, purchaseId: string, coins
 	if #snap.processedReceipts > MAX_RECEIPTS_FIFO then
 		table.remove(snap.processedReceipts, 1)
 	end
-	if not persist(uid, snap, false) then
-		suspend(uid)
+	local saved, lockStolen = persist(uid, snap, false)
+	if not saved then
+		if lockStolen then
+			suspend(uid)
+		end
 		return false, false
 	end
 	-- Preserve any gameplay rewards earned while UpdateAsync yielded.
@@ -647,6 +688,15 @@ end
 
 function DataProfileService.commitReceiptOnly(plr: Player, purchaseId: string): (boolean, boolean)
 	return DataProfileService.commitReceipt(plr, purchaseId, 0, 1)
+end
+
+function DataProfileService.grantStormCredit(plr: Player)
+	local profile = profiles[plr.UserId]
+	if not profile then
+		return
+	end
+	profile.stormCredits += 1
+	dirty[plr.UserId] = true
 end
 
 function DataProfileService.consumeStormCredit(plr: Player): boolean
@@ -686,20 +736,30 @@ function DataProfileService.cleanupPlayer(userId: number)
 end
 
 function DataProfileService.saveAllActive()
-	local players = Players:GetPlayers()
-	if #players == 0 then
-		return
-	end
-	local remaining = #players
-	for _, plr in ipairs(players) do
+	local targetIds: { number } = {}
+	local seenIds: { [number]: boolean } = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
 		local uid = plr.UserId
+		if lockOwned[uid] then
+			seenIds[uid] = true
+			table.insert(targetIds, uid)
+		end
+	end
+	for uid in pairs(profiles) do
+		if not seenIds[uid] and lockOwned[uid] then
+			seenIds[uid] = true
+			table.insert(targetIds, uid)
+		end
+	end
+	local remaining = #targetIds
+	for _, uid in ipairs(targetIds) do
 		task.spawn(function()
 			DataProfileService.savePlayer(uid, true)
 			remaining -= 1
 		end)
 	end
 	local deadline = os.clock() + 20
-	while remaining > 0 and os.clock() < deadline do
+	while (remaining > 0 or activeSaves > 0) and os.clock() < deadline do
 		task.wait(0.1)
 	end
 end

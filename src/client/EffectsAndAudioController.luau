@@ -116,26 +116,29 @@ function EffectsAndAudioController.playTone(pitch: number, volume: number)
 	playSfxAsset("rbxasset://sounds/electronicpingshort.wav", pitch, volume)
 end
 
+local BGM_ASSET_ID = 0 -- Điền Audio Asset ID khi đã upload nhạc nền heist
+
 function EffectsAndAudioController.setPhaseBgm(phase: string, stormActive: boolean)
 	local targetKey = if stormActive then "STORM" else phase
 	if targetKey == currentBgmKey then
 		return
 	end
 	currentBgmKey = targetKey
+	if BGM_ASSET_ID <= 0 then
+		if bgmSound and bgmSound.IsPlaying then
+			bgmSound:Stop()
+		end
+		return
+	end
 	local bg, _sg = ensureGroups()
 	if not bgmSound or bgmSound.Parent == nil then
 		local s = Instance.new("Sound")
 		s.Name = "GFH_AmbientBgm"
-		s.SoundId = "rbxasset://sounds/bass.wav"
+		s.SoundId = "rbxassetid://" .. tostring(BGM_ASSET_ID)
 		s.Looped = true
 		s.Volume = 0.25
 		s.SoundGroup = bg
 		s.Parent = SoundService
-		local eq = Instance.new("EqualizerSoundEffect")
-		eq.HighGain = -8
-		eq.MidGain = -2
-		eq.LowGain = 4
-		eq.Parent = s
 		bgmSound = s
 	end
 	local sound = bgmSound :: Sound

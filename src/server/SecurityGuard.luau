@@ -96,14 +96,15 @@ function SecurityGuard.validateMovement(
 		return false, lastValidPos[userId] or Vector3.new(0, 3, 30)
 	end
 	if math.abs(pos.X) > maxRoomX + 6 or math.abs(pos.Z) > maxRoomZ + 6 or pos.Y < -10 or pos.Y > maxY + 10 then
-		local clamped = Vector3.new(
-			math.clamp(pos.X, -maxRoomX + 4, maxRoomX - 4),
-			math.clamp(pos.Y, 2.5, maxY - 2),
-			math.clamp(pos.Z, -maxRoomZ + 4, maxRoomZ - 4)
-		)
+		-- Chống exploit dịch chuyển xuyên bản đồ bằng cách trả về lastValidPos (thay vì clamp tọa độ giả!)
 		SecurityGuard.recordStrike(userId, "out_of_bounds")
-		lastValidPos[userId] = clamped
-		return false, clamped
+		local prevSafe = lastValidPos[userId]
+		if prevSafe and math.abs(prevSafe.X) <= maxRoomX and math.abs(prevSafe.Z) <= maxRoomZ and prevSafe.Y >= 0 and prevSafe.Y <= maxY + 2 then
+			return false, prevSafe
+		end
+		local fallback = Vector3.new(0, 3, math.min(30, maxRoomZ - 4))
+		lastValidPos[userId] = fallback
+		return false, fallback
 	end
 
 	-- 2. Trong cửa sổ miễn trừ (Flip, Storm, Capture, Rescue, Respawn, Đổi map) → cập nhật vị trí hợp lệ

@@ -1003,9 +1003,6 @@ function HudController.init(remotes: ClientRemotes)
 		passButtons[passKey] = { btn = pb, nameEn = spec.nameEn, priceRobux = spec.priceRobux }
 	end
 	for prodKey, prodSpec in pairs(MonetizationConfig.DEV_PRODUCTS) do
-		if prodKey == "trigger_storm" then
-			continue
-		end
 		local db = mkBtn(scrollPasses, "Prod_" .. prodKey, prodSpec.nameEn .. " (" .. tostring(prodSpec.priceRobux) .. " R$)", UDim2.new(1, -8, 0, 40), UDim2.new(0, 0, 0, 0), Color3.fromRGB(14, 116, 144))
 		local prCopy = prodKey
 		db.MouseButton1Click:Connect(function()

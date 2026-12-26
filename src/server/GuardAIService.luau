@@ -392,6 +392,10 @@ function GuardAIService.tryCaptureAiThief(guardPos: Vector3, maxRange: number): 
 	return false, nil, false
 end
 
+local obstacleIgnore: { Instance } = {}
+local obstacleRayParams = RaycastParams.new()
+obstacleRayParams.FilterType = Enum.RaycastFilterType.Exclude
+
 local function stepGuardMovement(unit: GuardUnit, goal: Vector3, speed: number, dt: number): number
 	local flatGoal = Vector3.new(goal.X, unit.pos.Y, goal.Z)
 	local diff = flatGoal - unit.pos
@@ -399,20 +403,20 @@ local function stepGuardMovement(unit: GuardUnit, goal: Vector3, speed: number, 
 	if dist > 0.25 then
 		local dir = diff.Unit
 		local moveDir = dir
-		-- Obstacle Slide Avoidance: trượt ngang quanh cột/vách thay vì đâm xuyên hoặc kẹt
-		local ignore: { Instance } = { unit.body, unit.eye }
+		-- Obstacle Slide Avoidance: tái sử dụng RaycastParams & bảng ignore (0 cấp phát GC mỗi Heartbeat)
+		table.clear(obstacleIgnore)
+		table.insert(obstacleIgnore, unit.body)
+		table.insert(obstacleIgnore, unit.eye)
 		if unit.cone then
-			table.insert(ignore, unit.cone)
+			table.insert(obstacleIgnore, unit.cone)
 		end
 		for _, plr in ipairs(Players:GetPlayers()) do
 			if plr.Character then
-				table.insert(ignore, plr.Character)
+				table.insert(obstacleIgnore, plr.Character)
 			end
 		end
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances = ignore
-		local hit = Workspace:Raycast(unit.pos + Vector3.new(0, 1.5, 0), dir * 3.5, params)
+		obstacleRayParams.FilterDescendantsInstances = obstacleIgnore
+		local hit = Workspace:Raycast(unit.pos + Vector3.new(0, 1.5, 0), dir * 3.5, obstacleRayParams)
 		if hit and hit.Instance.CanCollide then
 			local slide = dir - hit.Normal * dir:Dot(hit.Normal)
 			local flatSlide = Vector3.new(slide.X, 0, slide.Z)
