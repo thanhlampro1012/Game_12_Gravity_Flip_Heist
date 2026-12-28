@@ -1,6 +1,6 @@
 <roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
   <External>null</External><External>nil</External>
-  <Item class="Folder" referent="RBX1200026"><Properties><string name="Name">Game_12_Gravity_Flip_Heist_Package</string></Properties>
+  <Item class="Folder" referent="RBX1200029"><Properties><string name="Name">Game_12_Gravity_Flip_Heist_Package</string></Properties>
     <Item class="Folder" referent="RBX1200007"><Properties><string name="Name">Shared</string></Properties>
     <Item class="ModuleScript" referent="RBX1200001"><Properties><string name="Name">GameConfig</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Cấu hình gameplay, cân bằng xu, nâng cấp, skin súng, thành tựu và giftcode
@@ -800,7 +800,7 @@ return RemoteNames
 ]]></ProtectedString></Properties>
     </Item>
     </Item>
-    <Item class="Script" referent="RBX1200019"><Properties><string name="Name">Server</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="Script" referent="RBX1200022"><Properties><string name="Name">Server</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Khởi tạo dịch vụ và xử lý RemoteEvent phía server
 
 type Vars = { [string]: string | number }
@@ -1203,6 +1203,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local ReceiptCommitPolicy = require(script.Parent:WaitForChild("ReceiptCommitPolicy"))
 
 export type SessionLock = {
 	jobId: string,
@@ -1791,12 +1792,7 @@ local function persist(userId: number, snap: StoredProfile, releaseLock: boolean
 	local ok, result = retryAsync(function()
 		lockStolen = false
 		return ds:UpdateAsync("u_" .. tostring(userId), function(raw: unknown)
-			if type(raw) ~= "table" then
-				lockStolen = true
-				return nil
-			end
-			local lock = (raw :: { [string]: unknown }).sessionLock
-			if type(lock) ~= "table" or (lock :: { jobId: unknown }).jobId ~= CURRENT_JOB_ID then
+			if not ReceiptCommitPolicy.verifyLockOwnership(raw, CURRENT_JOB_ID) then
 				lockStolen = true
 				return nil
 			end
@@ -1831,8 +1827,12 @@ function DataProfileService.savePlayer(userId: number, releaseLock: boolean?): b
 	end
 	if releaseLock then
 		closing[userId] = true
-		while writing[userId] do
+		local releaseDeadline = os.clock() + ReceiptCommitPolicy.SAVE_RELEASE_WAIT_TIMEOUT_SEC
+		while writing[userId] and os.clock() < releaseDeadline do
 			task.wait(0.05)
+		end
+		if writing[userId] then
+			return false
 		end
 	elseif writing[userId] or closing[userId] then
 		return false
@@ -1851,6 +1851,10 @@ end
 
 function DataProfileService.commitReceipt(plr: Player, purchaseId: string, coins: number, stormCredits: number): (boolean, boolean)
 	local uid = plr.UserId
+	local waitDeadline = os.clock() + ReceiptCommitPolicy.RECEIPT_WAIT_WRITING_TIMEOUT_SEC
+	while writing[uid] and os.clock() < waitDeadline do
+		task.wait(0.05)
+	end
 	if not DataProfileService.canPersist(plr) or writing[uid] then
 		return false, false
 	end
@@ -1861,10 +1865,7 @@ function DataProfileService.commitReceipt(plr: Player, purchaseId: string, coins
 	local snap = snapshot(profile)
 	snap.coins += coins
 	snap.stormCredits += stormCredits
-	table.insert(snap.processedReceipts, purchaseId)
-	if #snap.processedReceipts > MAX_RECEIPTS_FIFO then
-		table.remove(snap.processedReceipts, 1)
-	end
+	ReceiptCommitPolicy.appendReceiptFifo(snap.processedReceipts, purchaseId, MAX_RECEIPTS_FIFO)
 	local saved, lockStolen = persist(uid, snap, false)
 	if not saved then
 		if lockStolen then
@@ -5092,7 +5093,388 @@ end
 return MonetizationService
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1200016"><Properties><string name="Name">SecurityFuzzSuite</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1200016"><Properties><string name="Name">ReceiptCommitPolicy</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Luật xác thực sessionLock và commitReceipt (timeout / lockStolen / FIFO idempotency) dạng thuần để dùng chung cho DataProfileService & tests/run.luau
+
+export type LockRecord = {
+	jobId: string,
+	lockedAt: number,
+}
+
+export type ReceiptProfile = {
+	coins: number,
+	stormCredits: number,
+	processedReceipts: { string },
+}
+
+export type SessionState = {
+	jobId: string,
+	lockOwned: boolean,
+	writing: boolean,
+	closing: boolean,
+	suspended: boolean,
+	profile: ReceiptProfile,
+}
+
+export type PersistFn = (snap: ReceiptProfile) -> (boolean, boolean)
+
+local ReceiptCommitPolicy = {}
+
+ReceiptCommitPolicy.MAX_RECEIPTS_FIFO = 80
+ReceiptCommitPolicy.RECEIPT_WAIT_WRITING_TIMEOUT_SEC = 5.0
+ReceiptCommitPolicy.SAVE_RELEASE_WAIT_TIMEOUT_SEC = 10.0
+
+-- Kiểm tra bản ghi DataStore còn thuộc về đúng phiên jobId này hay đã bị server khác chiếm (lockStolen)
+function ReceiptCommitPolicy.verifyLockOwnership(raw: unknown, currentJobId: string): boolean
+	if type(raw) ~= "table" then
+		return false
+	end
+	local lock = (raw :: { [string]: unknown }).sessionLock
+	if type(lock) ~= "table" then
+		return false
+	end
+	return (lock :: { jobId: unknown }).jobId == currentJobId
+end
+
+function ReceiptCommitPolicy.hasProcessedReceipt(list: { string }, purchaseId: string): boolean
+	for _, rid in ipairs(list) do
+		if rid == purchaseId then
+			return true
+		end
+	end
+	return false
+end
+
+function ReceiptCommitPolicy.appendReceiptFifo(list: { string }, purchaseId: string, maxLen: number)
+	table.insert(list, purchaseId)
+	while #list > maxLen do
+		table.remove(list, 1)
+	end
+end
+
+-- Mô hình thuần của luồng commitReceipt (khớp 1-1 với DataProfileService.commitReceipt):
+-- 1) Nếu writing đang bận, chờ tối đa waitTimeoutSec (qua waitStepFn); quá hạn -> trả (false, false), KHÔNG suspend.
+-- 2) Nếu mất canPersist/closing -> trả (false, false).
+-- 3) Nếu purchaseId đã tồn tại -> idempotent trả (true, true).
+-- 4) Nếu persist trả (false, lockStolen):
+--    - lockStolen == true -> suspend (clear lockOwned, closing=true, suspended=true), không cộng tiền/receipt.
+--    - lockStolen == false (timeout / lỗi mạng tạm) -> GIỮ lockOwned, không suspend, không cộng tiền/receipt.
+-- 5) Nếu persist thành công -> cộng delta vào profile (bảo toàn tiền gameplay cộng trong lúc yield) + cập nhật FIFO receipts.
+function ReceiptCommitPolicy.commitReceipt(
+	session: SessionState,
+	purchaseId: string,
+	coins: number,
+	stormCredits: number,
+	persistFn: PersistFn,
+	clockFn: () -> number,
+	waitStepFn: ((number) -> ())?,
+	maxReceipts: number?,
+	waitTimeoutSec: number?
+): (boolean, boolean)
+	local timeout = waitTimeoutSec or ReceiptCommitPolicy.RECEIPT_WAIT_WRITING_TIMEOUT_SEC
+	local deadline = clockFn() + timeout
+	while session.writing and clockFn() < deadline do
+		if waitStepFn then
+			waitStepFn(0.05)
+		else
+			break
+		end
+	end
+	if session.writing or session.closing or not session.lockOwned then
+		return false, false
+	end
+	if ReceiptCommitPolicy.hasProcessedReceipt(session.profile.processedReceipts, purchaseId) then
+		return true, true
+	end
+	local fifoLimit = maxReceipts or ReceiptCommitPolicy.MAX_RECEIPTS_FIFO
+	local snap: ReceiptProfile = {
+		coins = session.profile.coins + coins,
+		stormCredits = session.profile.stormCredits + stormCredits,
+		processedReceipts = table.clone(session.profile.processedReceipts),
+	}
+	ReceiptCommitPolicy.appendReceiptFifo(snap.processedReceipts, purchaseId, fifoLimit)
+
+	session.writing = true
+	local saved, lockStolen = persistFn(snap)
+	session.writing = false
+
+	if not saved then
+		if lockStolen then
+			session.lockOwned = false
+			session.closing = true
+			session.suspended = true
+		end
+		return false, false
+	end
+
+	session.profile.coins += coins
+	session.profile.stormCredits += stormCredits
+	session.profile.processedReceipts = snap.processedReceipts
+	return true, false
+end
+
+return ReceiptCommitPolicy
+]]></ProtectedString></Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX1200017"><Properties><string name="Name">SecurityCore</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Lõi kiểm tra dữ liệu đầu vào, rate limit và giới hạn di chuyển thuần (0 Roblox globals, test trực tiếp trong tests/run.luau)
+
+export type Vec3 = {
+	X: number,
+	Y: number,
+	Z: number,
+}
+
+local SecurityCore = {}
+
+local lastAt: { [string]: number } = {}
+local logWin: { [string]: { number } } = {}
+local lastValidPos: { [number]: Vec3 } = {}
+local graceUntil: { [number]: number } = {}
+local exploitStrikes: { [number]: number } = {}
+local clockFn: () -> number = os.clock
+
+function SecurityCore.setClockForTests(fn: () -> number)
+	clockFn = fn
+end
+
+function SecurityCore.v3(x: number, y: number, z: number): Vec3
+	return { X = x, Y = y, Z = z }
+end
+
+function SecurityCore.isSafeShortString(val: unknown, maxLen: number): boolean
+	if type(val) ~= "string" then
+		return false
+	end
+	local s = val :: string
+	return #s > 0 and #s <= maxLen and string.find(s, "[%c]") == nil
+end
+
+function SecurityCore.isFiniteNumber(val: unknown, minVal: number, maxVal: number): boolean
+	if type(val) ~= "number" then
+		return false
+	end
+	local n = val :: number
+	if n ~= n or n == math.huge or n == -math.huge then
+		return false
+	end
+	return n >= minVal and n <= maxVal
+end
+
+function SecurityCore.isValidEnum(val: unknown, allowed: { [string]: boolean }): boolean
+	if type(val) ~= "string" then
+		return false
+	end
+	return allowed[val :: string] == true
+end
+
+function SecurityCore.checkRateLimitById(userId: number, channel: string, minCd: number, maxPerSec: number): boolean
+	local now = clockFn()
+	local key = tostring(userId) .. ":" .. channel
+	local prev = lastAt[key]
+	if prev and (now - prev) < minCd then
+		return false
+	end
+	local log = logWin[key]
+	if not log then
+		log = {}
+		logWin[key] = log
+	end
+	local wp = 1
+	for rp = 1, #log do
+		if (now - log[rp]) < 1.0 then
+			log[wp] = log[rp]
+			wp += 1
+		end
+	end
+	while #log >= wp do
+		table.remove(log)
+	end
+	if #log >= maxPerSec then
+		return false
+	end
+	table.insert(log, now)
+	lastAt[key] = now
+	return true
+end
+
+function SecurityCore.grantMovementGrace(userId: number, seconds: number)
+	local target = clockFn() + math.max(0, seconds)
+	local prev = graceUntil[userId] or 0
+	if target > prev then
+		graceUntil[userId] = target
+	end
+end
+
+function SecurityCore.resetMovementState(userId: number, safePos: Vec3)
+	lastValidPos[userId] = { X = safePos.X, Y = safePos.Y, Z = safePos.Z }
+	graceUntil[userId] = clockFn() + 1.5
+end
+
+function SecurityCore.recordStrike(userId: number, _reason: string): number
+	local count = (exploitStrikes[userId] or 0) + 1
+	exploitStrikes[userId] = count
+	return count
+end
+
+function SecurityCore.validateMovementVec3(
+	userId: number,
+	pos: Vec3,
+	dt: number,
+	maxRoomX: number,
+	maxRoomZ: number,
+	maxY: number
+): (boolean, Vec3?)
+	-- 1. Kiểm tra NaN / vô hạn / vượt biên phòng
+	if pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z then
+		return false, lastValidPos[userId] or { X = 0, Y = 3, Z = 30 }
+	end
+	if math.abs(pos.X) > maxRoomX + 6 or math.abs(pos.Z) > maxRoomZ + 6 or pos.Y < -10 or pos.Y > maxY + 10 then
+		SecurityCore.recordStrike(userId, "out_of_bounds")
+		local prevSafe = lastValidPos[userId]
+		if prevSafe and math.abs(prevSafe.X) <= maxRoomX and math.abs(prevSafe.Z) <= maxRoomZ and prevSafe.Y >= 0 and prevSafe.Y <= maxY + 2 then
+			return false, prevSafe
+		end
+		local fallback: Vec3 = { X = 0, Y = 3, Z = math.min(30, maxRoomZ - 4) }
+		lastValidPos[userId] = fallback
+		return false, fallback
+	end
+
+	-- 2. Trong cửa sổ miễn trừ (Flip, Storm, Capture, Rescue, Respawn, Đổi map) → cập nhật vị trí hợp lệ
+	local now = clockFn()
+	if (graceUntil[userId] or 0) >= now then
+		lastValidPos[userId] = { X = pos.X, Y = pos.Y, Z = pos.Z }
+		return true, nil
+	end
+
+	local prev = lastValidPos[userId]
+	if not prev then
+		lastValidPos[userId] = { X = pos.X, Y = pos.Y, Z = pos.Z }
+		return true, nil
+	end
+
+	-- 3. Ngưỡng khoan dung cho phép chạy nhanh + ping spike, chặn teleport xuyên phòng
+	local dx = pos.X - prev.X
+	local dy = pos.Y - prev.Y
+	local dz = pos.Z - prev.Z
+	local stepDist = math.sqrt(dx * dx + dy * dy + dz * dz)
+	local maxAllowed = (24 + 28) * math.clamp(dt, 0.05, 1.0) + 14
+	if stepDist > maxAllowed then
+		SecurityCore.recordStrike(userId, "teleport")
+		return false, prev
+	end
+
+	lastValidPos[userId] = { X = pos.X, Y = pos.Y, Z = pos.Z }
+	return true, nil
+end
+
+function SecurityCore.cleanupPlayer(userId: number)
+	local prefix = tostring(userId) .. ":"
+	for k in pairs(lastAt) do
+		if string.sub(k, 1, #prefix) == prefix then
+			lastAt[k] = nil
+		end
+	end
+	for k in pairs(logWin) do
+		if string.sub(k, 1, #prefix) == prefix then
+			logWin[k] = nil
+		end
+	end
+	lastValidPos[userId] = nil
+	graceUntil[userId] = nil
+	exploitStrikes[userId] = nil
+end
+
+return SecurityCore
+]]></ProtectedString></Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX1200018"><Properties><string name="Name">SecurityFuzzCore</string><ProtectedString name="Source"><![CDATA[--!strict
+-- Bộ 10 fuzz case bảo mật thuần (c1..c10, 0 Roblox globals) dùng chung cho tests/run.luau và đối chiếu SecurityFuzzSuite
+
+local SecurityFuzzCore = {}
+
+export type GuardLike = {
+	v3: (x: number, y: number, z: number) -> { X: number, Y: number, Z: number },
+	isSafeShortString: (val: unknown, maxLen: number) -> boolean,
+	isFiniteNumber: (val: unknown, minVal: number, maxVal: number) -> boolean,
+	isValidEnum: (val: unknown, allowed: { [string]: boolean }) -> boolean,
+	grantMovementGrace: (userId: number, seconds: number) -> (),
+	resetMovementState: (userId: number, safePos: { X: number, Y: number, Z: number }) -> (),
+	recordStrike: (userId: number, reason: string) -> number,
+	validateMovementVec3: (
+		userId: number,
+		pos: { X: number, Y: number, Z: number },
+		dt: number,
+		maxRoomX: number,
+		maxRoomZ: number,
+		maxY: number
+	) -> (boolean, { X: number, Y: number, Z: number }?),
+	cleanupPlayer: (userId: number) -> (),
+}
+
+function SecurityFuzzCore.runSelfTest(core: GuardLike): (boolean, string, number, number)
+	local testUid = -999001
+	local v3 = core.v3
+
+	-- Case 1: Chuỗi quá dài bị chặn
+	local c1 = not core.isSafeShortString(string.rep("A", 5000), 32)
+	-- Case 2: Payload độc hại (nil, table, NaN, inf, enum rác)
+	local c2 = (not core.isSafeShortString(nil, 24))
+		and (not core.isSafeShortString({}, 24))
+		and (not core.isFiniteNumber(0 / 0, -100, 100))
+		and (not core.isFiniteNumber(math.huge, -100, 100))
+		and (not core.isValidEnum("hack_all", { interact = true, capture = true, storm = true }))
+	-- Case 3: Out-of-bounds teleport
+	core.resetMovementState(testUid, v3(0, 3, 0))
+	local okOob, safeOob = core.validateMovementVec3(testUid, v3(999, 5, 999), 0.25, 45, 45, 34)
+	local c3 = (not okOob) and safeOob ~= nil
+	-- Case 4: Instant cross-map teleport ngoài grace window
+	core.cleanupPlayer(testUid)
+	local okInit = core.validateMovementVec3(testUid, v3(0, 3, 0), 0.25, 45, 45, 34)
+	local okTp, safeTp = core.validateMovementVec3(testUid, v3(42, 3, -42), 0.25, 45, 45, 34)
+	local c4 = okInit and (not okTp) and safeTp ~= nil
+	-- Case 5: Flip trọng lực hợp lệ TRONG grace window → PHẢI PASS (0 false positive)
+	core.grantMovementGrace(testUid, 1.5)
+	local c5 = core.validateMovementVec3(testUid, v3(0, 31.5, 0), 0.25, 45, 45, 34)
+	-- Case 6: Chạy hợp lệ lúc ping 250ms → PHẢI PASS (0 false positive)
+	local c6 = core.validateMovementVec3(testUid, v3(14, 31.5, 0), 0.25, 45, 45, 34)
+	-- Case 7: Cleanup không sót dữ liệu
+	core.cleanupPlayer(testUid)
+	local c7 = core.validateMovementVec3(testUid, v3(0, 3, 0), 0.25, 45, 45, 34)
+	-- Case 8: NaN position bị chặn và trả về vị trí an toàn không NaN
+	local okNan, safeNan = core.validateMovementVec3(testUid, v3(0 / 0, 5, 0), 0.25, 45, 45, 34)
+	local c8 = (not okNan) and safeNan ~= nil and safeNan.X == safeNan.X and safeNan.Y == safeNan.Y and safeNan.Z == safeNan.Z
+	-- Case 9: recordStrike tăng dần & cleanupPlayer reset sạch
+	core.cleanupPlayer(testUid)
+	local s1 = core.recordStrike(testUid, "test")
+	local s2 = core.recordStrike(testUid, "test")
+	core.cleanupPlayer(testUid)
+	local s3 = core.recordStrike(testUid, "test")
+	local c9 = (s1 == 1) and (s2 == 2) and (s3 == 1)
+	-- Case 10: Map 2 (orbital_station 48x48x38) grace hợp lệ & OOB clamp đúng biên
+	core.cleanupPlayer(testUid)
+	core.grantMovementGrace(testUid, 1.5)
+	local okM2In = core.validateMovementVec3(testUid, v3(40, 35.5, -40), 0.25, 48, 48, 38)
+	local okM2Out, safeM2Out = core.validateMovementVec3(testUid, v3(60, 35.5, 0), 0.25, 48, 48, 38)
+	local c10 = okM2In and (not okM2Out) and safeM2Out ~= nil and math.abs(safeM2Out.X) <= 44
+	core.cleanupPlayer(testUid)
+
+	local cases = { c1, c2, c3, c4, c5, c6, c7, c8, c9, c10 }
+	local passCount = 0
+	for _, okCase in ipairs(cases) do
+		if okCase then
+			passCount += 1
+		end
+	end
+	local passed = passCount == #cases
+	local summary = string.format("Security self-test: %s (%d/%d)", if passed then "PASS" else "FAIL", passCount, #cases)
+	return passed, summary, passCount, #cases
+end
+
+return SecurityFuzzCore
+]]></ProtectedString></Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX1200019"><Properties><string name="Name">SecurityFuzzSuite</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Tự kiểm tra 10 tình huống bảo mật khi khởi động trong Studio
 
 local SecurityGuard = require(script.Parent:WaitForChild("SecurityGuard"))
@@ -5161,89 +5543,39 @@ end
 return SecurityFuzzSuite
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1200017"><Properties><string name="Name">SecurityGuard</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1200020"><Properties><string name="Name">SecurityGuard</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Kiểm tra dữ liệu đầu vào, rate limit và giới hạn di chuyển phía server
 
+local SecurityCore = require(script.Parent:WaitForChild("SecurityCore"))
+
 local SecurityGuard = {}
-local lastAt: { [string]: number } = {}
-local logWin: { [string]: { number } } = {}
-local lastValidPos: { [number]: Vector3 } = {}
-local graceUntil: { [number]: number } = {}
-local exploitStrikes: { [number]: number } = {}
 
 function SecurityGuard.isSafeShortString(val: unknown, maxLen: number): boolean
-	if type(val) ~= "string" then
-		return false
-	end
-	local s = val :: string
-	return #s > 0 and #s <= maxLen and string.find(s, "[%c]") == nil
+	return SecurityCore.isSafeShortString(val, maxLen)
 end
 
 function SecurityGuard.isFiniteNumber(val: unknown, minVal: number, maxVal: number): boolean
-	if type(val) ~= "number" then
-		return false
-	end
-	local n = val :: number
-	if n ~= n or n == math.huge or n == -math.huge then
-		return false
-	end
-	return n >= minVal and n <= maxVal
+	return SecurityCore.isFiniteNumber(val, minVal, maxVal)
 end
 
 function SecurityGuard.isValidEnum(val: unknown, allowed: { [string]: boolean }): boolean
-	if type(val) ~= "string" then
-		return false
-	end
-	return allowed[val :: string] == true
+	return SecurityCore.isValidEnum(val, allowed)
 end
 
 function SecurityGuard.checkRateLimit(player: Player, channel: string, minCd: number, maxPerSec: number): boolean
-	local now = os.clock()
-	local key = tostring(player.UserId) .. ":" .. channel
-	local prev = lastAt[key]
-	if prev and (now - prev) < minCd then
-		return false
-	end
-	local log = logWin[key]
-	if not log then
-		log = {}
-		logWin[key] = log
-	end
-	local wp = 1
-	for rp = 1, #log do
-		if (now - log[rp]) < 1.0 then
-			log[wp] = log[rp]
-			wp += 1
-		end
-	end
-	while #log >= wp do
-		table.remove(log)
-	end
-	if #log >= maxPerSec then
-		return false
-	end
-	table.insert(log, now)
-	lastAt[key] = now
-	return true
+	return SecurityCore.checkRateLimitById(player.UserId, channel, minCd, maxPerSec)
 end
 
 function SecurityGuard.grantMovementGrace(userId: number, seconds: number)
-	local target = os.clock() + math.max(0, seconds)
-	local prev = graceUntil[userId] or 0
-	if target > prev then
-		graceUntil[userId] = target
-	end
+	SecurityCore.grantMovementGrace(userId, seconds)
 end
 
 function SecurityGuard.resetMovementState(userId: number, safePos: Vector3)
-	lastValidPos[userId] = safePos
-	graceUntil[userId] = os.clock() + 1.5
+	SecurityCore.resetMovementState(userId, { X = safePos.X, Y = safePos.Y, Z = safePos.Z })
 end
 
-function SecurityGuard.recordStrike(userId: number, _reason: string): number
-	local count = (exploitStrikes[userId] or 0) + 1
-	exploitStrikes[userId] = count
-	return count
+function SecurityGuard.recordStrike(userId: number, reason: string): number
+	return SecurityCore.recordStrike(userId, reason)
 end
 
 function SecurityGuard.validateMovement(
@@ -5254,68 +5586,28 @@ function SecurityGuard.validateMovement(
 	maxRoomZ: number,
 	maxY: number
 ): (boolean, Vector3?)
-	-- 1. Kiểm tra NaN / vô hạn / vượt biên phòng
-	if pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z then
-		return false, lastValidPos[userId] or Vector3.new(0, 3, 30)
+	local ok, safe = SecurityCore.validateMovementVec3(
+		userId,
+		{ X = pos.X, Y = pos.Y, Z = pos.Z },
+		dt,
+		maxRoomX,
+		maxRoomZ,
+		maxY
+	)
+	if safe then
+		return ok, Vector3.new(safe.X, safe.Y, safe.Z)
 	end
-	if math.abs(pos.X) > maxRoomX + 6 or math.abs(pos.Z) > maxRoomZ + 6 or pos.Y < -10 or pos.Y > maxY + 10 then
-		-- Chống exploit dịch chuyển xuyên bản đồ bằng cách trả về lastValidPos (thay vì clamp tọa độ giả!)
-		SecurityGuard.recordStrike(userId, "out_of_bounds")
-		local prevSafe = lastValidPos[userId]
-		if prevSafe and math.abs(prevSafe.X) <= maxRoomX and math.abs(prevSafe.Z) <= maxRoomZ and prevSafe.Y >= 0 and prevSafe.Y <= maxY + 2 then
-			return false, prevSafe
-		end
-		local fallback = Vector3.new(0, 3, math.min(30, maxRoomZ - 4))
-		lastValidPos[userId] = fallback
-		return false, fallback
-	end
-
-	-- 2. Trong cửa sổ miễn trừ (Flip, Storm, Capture, Rescue, Respawn, Đổi map) → cập nhật vị trí hợp lệ
-	local now = os.clock()
-	if (graceUntil[userId] or 0) >= now then
-		lastValidPos[userId] = pos
-		return true, nil
-	end
-
-	local prev = lastValidPos[userId]
-	if not prev then
-		lastValidPos[userId] = pos
-		return true, nil
-	end
-
-	-- 3. Ngưỡng khoan dung cho phép chạy nhanh + ping spike, chặn teleport xuyên phòng
-	local stepDist = (pos - prev).Magnitude
-	local maxAllowed = (24 + 28) * math.clamp(dt, 0.05, 1.0) + 14
-	if stepDist > maxAllowed then
-		SecurityGuard.recordStrike(userId, "teleport")
-		return false, prev
-	end
-
-	lastValidPos[userId] = pos
-	return true, nil
+	return ok, nil
 end
 
 function SecurityGuard.cleanupPlayer(userId: number)
-	local prefix = tostring(userId) .. ":"
-	for k in pairs(lastAt) do
-		if string.sub(k, 1, #prefix) == prefix then
-			lastAt[k] = nil
-		end
-	end
-	for k in pairs(logWin) do
-		if string.sub(k, 1, #prefix) == prefix then
-			logWin[k] = nil
-		end
-	end
-	lastValidPos[userId] = nil
-	graceUntil[userId] = nil
-	exploitStrikes[userId] = nil
+	SecurityCore.cleanupPlayer(userId)
 end
 
 return SecurityGuard
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1200018"><Properties><string name="Name">ToolFactory</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1200021"><Properties><string name="Name">ToolFactory</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Tạo model súng đảo trọng lực, bảng màu skin và hiệu ứng VIP
 
 local ToolFactory = {}
@@ -5490,7 +5782,7 @@ return ToolFactory
 ]]></ProtectedString></Properties>
     </Item>
     </Item>
-    <Item class="LocalScript" referent="RBX1200025"><Properties><string name="Name">Client</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="LocalScript" referent="RBX1200028"><Properties><string name="Name">Client</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Khởi tạo các controller phía client
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -5530,7 +5822,7 @@ HudController.init({
 	toastNotify = wr(RemoteNames.TOAST_NOTIFY),
 })
 ]]></ProtectedString></Properties>
-    <Item class="ModuleScript" referent="RBX1200020"><Properties><string name="Name">EffectsAndAudioController</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1200023"><Properties><string name="Name">EffectsAndAudioController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Âm nhạc nền, SFX, vòng sóng trọng lực và hiệu ứng Bão Trọng Lực
 
 local Lighting = game:GetService("Lighting")
@@ -5878,7 +6170,7 @@ end
 return EffectsAndAudioController
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1200021"><Properties><string name="Name">GravityController</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1200024"><Properties><string name="Name">GravityController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Hỗ trợ di chuyển trên trần và xoay camera khi đảo trọng lực
 
 local Players = game:GetService("Players")
@@ -6046,7 +6338,7 @@ end
 return GravityController
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1200022"><Properties><string name="Name">HudController</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1200025"><Properties><string name="Name">HudController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Giao diện người chơi, điều khiển Mobile/PC, Shop 4 tab và cài đặt song ngữ
 
 type Vars = { [string]: string | number }
@@ -7798,7 +8090,7 @@ end
 return HudController
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1200023"><Properties><string name="Name">HudLayout</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1200026"><Properties><string name="Name">HudLayout</string><ProtectedString name="Source"><![CDATA[--!strict
 -- src/client/HudLayout.luau
 -- Bố cục HUD thuần theo kích thước màn hình (mọi nút bấm trên topBar & dock ≥ 44px)
 
@@ -7949,7 +8241,7 @@ end
 return HudLayout
 ]]></ProtectedString></Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1200024"><Properties><string name="Name">WaypointController</string><ProtectedString name="Source"><![CDATA[--!strict
+    <Item class="ModuleScript" referent="RBX1200027"><Properties><string name="Name">WaypointController</string><ProtectedString name="Source"><![CDATA[--!strict
 -- Hiển thị điểm đánh dấu 3D cho trạm hack, tượng vàng, lồng giam và bãi đáp
 
 local Players = game:GetService("Players")

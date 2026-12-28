@@ -21,8 +21,8 @@ REQUIRED_FILES = [
     f"{PROJECT_NAME}_MVP.rbxlx", f"{PROJECT_NAME}_Package.rbxmx", "sourcemap.json",
     "src/shared/GameTypes.luau", "src/shared/RemoteNames.luau", "src/shared/Localization.luau",
     "src/shared/GameConfig.luau", "src/shared/MonetizationConfig.luau", "src/shared/MapDefinitions.luau",
-    "src/server/MapBuilder.luau", "src/server/SecurityGuard.luau", "src/server/SecurityFuzzSuite.luau",
-    "src/server/DataProfileService.luau", "src/server/MonetizationService.luau", "src/server/ToolFactory.luau",
+    "src/server/MapBuilder.luau", "src/server/SecurityCore.luau", "src/server/SecurityGuard.luau", "src/server/SecurityFuzzCore.luau", "src/server/SecurityFuzzSuite.luau",
+    "src/server/ReceiptCommitPolicy.luau", "src/server/DataProfileService.luau", "src/server/MonetizationService.luau", "src/server/ToolFactory.luau",
     "src/server/GuardAIService.luau", "src/server/LeaderboardService.luau", "src/server/BadgeAchievementService.luau",
     "src/server/AnalyticsBridge.luau", "src/server/HeistRoundService.luau", "src/server/init.server.luau",
     "src/client/EffectsAndAudioController.luau", "src/client/GravityController.luau", "src/client/WaypointController.luau",
@@ -70,7 +70,7 @@ def main() -> None:
     print(f"[PASS] 1/10 Structure ({len(REQUIRED_FILES)} files) & 12 Master Prompts")
 
     forbidden = [r"(?<!task\.)\bwait\s*\(", r"(?<!task\.)\bspawn\s*\(", r"(?<!task\.)\bdelay\s*\(", r"\bBodyVelocity\b", r"\bBodyGyro\b", r":\s*any\b"]
-    files = list((ROOT / "src").rglob("*.luau")) + [ROOT / "STUDIO_COMMAND_BAR_BUILD_MAP.luau"]
+    files = list((ROOT / "src").rglob("*.luau")) + [ROOT / "STUDIO_COMMAND_BAR_BUILD_MAP.luau", ROOT / "tests" / "run.luau"]
     for f in files:
         txt = f.read_text(encoding="utf-8")
         assert txt.startswith("--!strict"), f"{f.name} missing --!strict"
@@ -135,7 +135,10 @@ def main() -> None:
     assert "commitReceipt" in mon and "commitReceiptOnly" in mon and "hasProcessedReceipt" in mon and "onPassesPreloaded" in mon
     assert "checkRateLimit" in sec and "cleanupPlayer" in sec and "validateMovement" in sec and "grantMovementGrace" in sec
     assert "c10" in fuzz, "SecurityFuzzSuite must include 10 cases (c1..c10)"
-    print("[PASS] 6/10 Security (10 fuzz cases) & durable LIVE Monetization guards")
+    tests_run = (ROOT / "tests/run.luau").read_text(encoding="utf-8")
+    for tok in ("SecurityFuzzCore.runSelfTest", "commitReceipt", "lockStolen", "timeout"):
+        assert tok in tests_run, f"tests/run.luau must wire {tok}"
+    print("[PASS] 6/10 Security (10 fuzz cases wired to tests/run.luau) & durable LIVE Monetization guards")
 
     loc = (ROOT / "src/shared/Localization.luau").read_text(encoding="utf-8")
     defined = set(re.findall(r"^\t([a-zA-Z0-9_]+)\s*=\s*\{", loc, re.M))

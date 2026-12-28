@@ -1,86 +1,36 @@
 --!strict
 -- Kiểm tra dữ liệu đầu vào, rate limit và giới hạn di chuyển phía server
 
+local SecurityCore = require(script.Parent:WaitForChild("SecurityCore"))
+
 local SecurityGuard = {}
-local lastAt: { [string]: number } = {}
-local logWin: { [string]: { number } } = {}
-local lastValidPos: { [number]: Vector3 } = {}
-local graceUntil: { [number]: number } = {}
-local exploitStrikes: { [number]: number } = {}
 
 function SecurityGuard.isSafeShortString(val: unknown, maxLen: number): boolean
-	if type(val) ~= "string" then
-		return false
-	end
-	local s = val :: string
-	return #s > 0 and #s <= maxLen and string.find(s, "[%c]") == nil
+	return SecurityCore.isSafeShortString(val, maxLen)
 end
 
 function SecurityGuard.isFiniteNumber(val: unknown, minVal: number, maxVal: number): boolean
-	if type(val) ~= "number" then
-		return false
-	end
-	local n = val :: number
-	if n ~= n or n == math.huge or n == -math.huge then
-		return false
-	end
-	return n >= minVal and n <= maxVal
+	return SecurityCore.isFiniteNumber(val, minVal, maxVal)
 end
 
 function SecurityGuard.isValidEnum(val: unknown, allowed: { [string]: boolean }): boolean
-	if type(val) ~= "string" then
-		return false
-	end
-	return allowed[val :: string] == true
+	return SecurityCore.isValidEnum(val, allowed)
 end
 
 function SecurityGuard.checkRateLimit(player: Player, channel: string, minCd: number, maxPerSec: number): boolean
-	local now = os.clock()
-	local key = tostring(player.UserId) .. ":" .. channel
-	local prev = lastAt[key]
-	if prev and (now - prev) < minCd then
-		return false
-	end
-	local log = logWin[key]
-	if not log then
-		log = {}
-		logWin[key] = log
-	end
-	local wp = 1
-	for rp = 1, #log do
-		if (now - log[rp]) < 1.0 then
-			log[wp] = log[rp]
-			wp += 1
-		end
-	end
-	while #log >= wp do
-		table.remove(log)
-	end
-	if #log >= maxPerSec then
-		return false
-	end
-	table.insert(log, now)
-	lastAt[key] = now
-	return true
+	return SecurityCore.checkRateLimitById(player.UserId, channel, minCd, maxPerSec)
 end
 
 function SecurityGuard.grantMovementGrace(userId: number, seconds: number)
-	local target = os.clock() + math.max(0, seconds)
-	local prev = graceUntil[userId] or 0
-	if target > prev then
-		graceUntil[userId] = target
-	end
+	SecurityCore.grantMovementGrace(userId, seconds)
 end
 
 function SecurityGuard.resetMovementState(userId: number, safePos: Vector3)
-	lastValidPos[userId] = safePos
-	graceUntil[userId] = os.clock() + 1.5
+	SecurityCore.resetMovementState(userId, { X = safePos.X, Y = safePos.Y, Z = safePos.Z })
 end
 
-function SecurityGuard.recordStrike(userId: number, _reason: string): number
-	local count = (exploitStrikes[userId] or 0) + 1
-	exploitStrikes[userId] = count
-	return count
+function SecurityGuard.recordStrike(userId: number, reason: string): number
+	return SecurityCore.recordStrike(userId, reason)
 end
 
 function SecurityGuard.validateMovement(
@@ -91,62 +41,22 @@ function SecurityGuard.validateMovement(
 	maxRoomZ: number,
 	maxY: number
 ): (boolean, Vector3?)
-	-- 1. Kiểm tra NaN / vô hạn / vượt biên phòng
-	if pos.X ~= pos.X or pos.Y ~= pos.Y or pos.Z ~= pos.Z then
-		return false, lastValidPos[userId] or Vector3.new(0, 3, 30)
+	local ok, safe = SecurityCore.validateMovementVec3(
+		userId,
+		{ X = pos.X, Y = pos.Y, Z = pos.Z },
+		dt,
+		maxRoomX,
+		maxRoomZ,
+		maxY
+	)
+	if safe then
+		return ok, Vector3.new(safe.X, safe.Y, safe.Z)
 	end
-	if math.abs(pos.X) > maxRoomX + 6 or math.abs(pos.Z) > maxRoomZ + 6 or pos.Y < -10 or pos.Y > maxY + 10 then
-		-- Chống exploit dịch chuyển xuyên bản đồ bằng cách trả về lastValidPos (thay vì clamp tọa độ giả!)
-		SecurityGuard.recordStrike(userId, "out_of_bounds")
-		local prevSafe = lastValidPos[userId]
-		if prevSafe and math.abs(prevSafe.X) <= maxRoomX and math.abs(prevSafe.Z) <= maxRoomZ and prevSafe.Y >= 0 and prevSafe.Y <= maxY + 2 then
-			return false, prevSafe
-		end
-		local fallback = Vector3.new(0, 3, math.min(30, maxRoomZ - 4))
-		lastValidPos[userId] = fallback
-		return false, fallback
-	end
-
-	-- 2. Trong cửa sổ miễn trừ (Flip, Storm, Capture, Rescue, Respawn, Đổi map) → cập nhật vị trí hợp lệ
-	local now = os.clock()
-	if (graceUntil[userId] or 0) >= now then
-		lastValidPos[userId] = pos
-		return true, nil
-	end
-
-	local prev = lastValidPos[userId]
-	if not prev then
-		lastValidPos[userId] = pos
-		return true, nil
-	end
-
-	-- 3. Ngưỡng khoan dung cho phép chạy nhanh + ping spike, chặn teleport xuyên phòng
-	local stepDist = (pos - prev).Magnitude
-	local maxAllowed = (24 + 28) * math.clamp(dt, 0.05, 1.0) + 14
-	if stepDist > maxAllowed then
-		SecurityGuard.recordStrike(userId, "teleport")
-		return false, prev
-	end
-
-	lastValidPos[userId] = pos
-	return true, nil
+	return ok, nil
 end
 
 function SecurityGuard.cleanupPlayer(userId: number)
-	local prefix = tostring(userId) .. ":"
-	for k in pairs(lastAt) do
-		if string.sub(k, 1, #prefix) == prefix then
-			lastAt[k] = nil
-		end
-	end
-	for k in pairs(logWin) do
-		if string.sub(k, 1, #prefix) == prefix then
-			logWin[k] = nil
-		end
-	end
-	lastValidPos[userId] = nil
-	graceUntil[userId] = nil
-	exploitStrikes[userId] = nil
+	SecurityCore.cleanupPlayer(userId)
 end
 
 return SecurityGuard

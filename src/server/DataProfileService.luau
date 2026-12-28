@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local ReceiptCommitPolicy = require(script.Parent:WaitForChild("ReceiptCommitPolicy"))
 
 export type SessionLock = {
 	jobId: string,
@@ -597,12 +598,7 @@ local function persist(userId: number, snap: StoredProfile, releaseLock: boolean
 	local ok, result = retryAsync(function()
 		lockStolen = false
 		return ds:UpdateAsync("u_" .. tostring(userId), function(raw: unknown)
-			if type(raw) ~= "table" then
-				lockStolen = true
-				return nil
-			end
-			local lock = (raw :: { [string]: unknown }).sessionLock
-			if type(lock) ~= "table" or (lock :: { jobId: unknown }).jobId ~= CURRENT_JOB_ID then
+			if not ReceiptCommitPolicy.verifyLockOwnership(raw, CURRENT_JOB_ID) then
 				lockStolen = true
 				return nil
 			end
@@ -637,8 +633,12 @@ function DataProfileService.savePlayer(userId: number, releaseLock: boolean?): b
 	end
 	if releaseLock then
 		closing[userId] = true
-		while writing[userId] do
+		local releaseDeadline = os.clock() + ReceiptCommitPolicy.SAVE_RELEASE_WAIT_TIMEOUT_SEC
+		while writing[userId] and os.clock() < releaseDeadline do
 			task.wait(0.05)
+		end
+		if writing[userId] then
+			return false
 		end
 	elseif writing[userId] or closing[userId] then
 		return false
@@ -657,6 +657,10 @@ end
 
 function DataProfileService.commitReceipt(plr: Player, purchaseId: string, coins: number, stormCredits: number): (boolean, boolean)
 	local uid = plr.UserId
+	local waitDeadline = os.clock() + ReceiptCommitPolicy.RECEIPT_WAIT_WRITING_TIMEOUT_SEC
+	while writing[uid] and os.clock() < waitDeadline do
+		task.wait(0.05)
+	end
 	if not DataProfileService.canPersist(plr) or writing[uid] then
 		return false, false
 	end
@@ -667,10 +671,7 @@ function DataProfileService.commitReceipt(plr: Player, purchaseId: string, coins
 	local snap = snapshot(profile)
 	snap.coins += coins
 	snap.stormCredits += stormCredits
-	table.insert(snap.processedReceipts, purchaseId)
-	if #snap.processedReceipts > MAX_RECEIPTS_FIFO then
-		table.remove(snap.processedReceipts, 1)
-	end
+	ReceiptCommitPolicy.appendReceiptFifo(snap.processedReceipts, purchaseId, MAX_RECEIPTS_FIFO)
 	local saved, lockStolen = persist(uid, snap, false)
 	if not saved then
 		if lockStolen then
