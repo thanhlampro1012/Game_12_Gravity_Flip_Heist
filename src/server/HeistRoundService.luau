@@ -648,6 +648,7 @@ local function syncPlayer(plr: Player)
 			dailyQuestProgress = prof.dailyQuestProgress,
 			dailyQuestGoal = qSpec.goal,
 			dailyQuestClaimed = prof.dailyQuestClaimed,
+			graphicsQuality = prof.graphicsQuality,
 		},
 		bannerEn = bannerEn,
 		bannerVi = bannerVi,

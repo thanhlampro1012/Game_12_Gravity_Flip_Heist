@@ -120,7 +120,7 @@ function HudLayout.compute(vw: number, vh: number, _touch: boolean, insetTop: nu
 	local tutExpanded = rect(tutEX, tutY, tutEW, tutEH)
 
 	local shopModal = centerModal(vw, vh, insetTop, 460, 384)
-	local settingsModal = centerModal(vw, vh, insetTop, 390, 330)
+	local settingsModal = centerModal(vw, vh, insetTop, 390, 384)
 	local helpModal = centerModal(vw, vh, insetTop, 430, 240)
 	local summaryPanel = centerModal(vw, vh, insetTop, 400, 220)
 

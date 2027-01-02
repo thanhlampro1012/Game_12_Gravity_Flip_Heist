@@ -1,5 +1,18 @@
 # Gravity Flip Heist
 
+<p align="center">
+  <img src="assets/thumbnail_main_16x9.png" alt="Gravity Flip Heist Cover" width="100%" />
+</p>
+
+## 🎨 Bộ Ảnh Bìa & Biểu Tượng Roblox (`assets/`)
+
+| Tệp ảnh | Kích thước | Công dụng trên Roblox | Xem trước |
+| :--- | :---: | :--- | :---: |
+| [`assets/game_icon_1x1.png`](assets/game_icon_1x1.png) | `1024 × 1024 (1:1)` | Game Icon (PC & Mobile) | <img src="assets/game_icon_1x1.png" alt="Gravity Flip Heist" width="130" /> |
+| [`assets/thumbnail_main_16x9.png`](assets/thumbnail_main_16x9.png) | `1920 × 1080 (16:9)` | Thumbnail #1 (Bão Trọng Lực & Tẩu Thoát) | <img src="assets/thumbnail_main_16x9.png" alt="Gravity Flip Heist" width="230" /> |
+
+---
+
 Game Roblox thể loại **1v4 lén lút / rượt đuổi**, điểm nhấn là cơ chế đảo trọng lực 180° để di chuyển và hack trạm ngay trên trần nhà. Dự án gồm 2 bản đồ có bỏ phiếu giữa ván (`Gravity Museum` và `Orbital Space Station`), 3 loại robot tuần tra, bot điền chỗ khi chơi solo, dây cáp kéo Tượng Vàng, HUD tối ưu cho màn hình nhỏ và song ngữ Anh / Việt.
 
 ## Chạy thử trong Roblox Studio

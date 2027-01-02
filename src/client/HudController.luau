@@ -35,6 +35,7 @@ export type ClientRemotes = {
 	shopAction: RemoteEvent,
 	monetizeRequest: RemoteEvent,
 	setLanguage: RemoteEvent,
+	setGraphics: RemoteEvent,
 	voteMap: RemoteEvent,
 	tutorialAction: RemoteEvent,
 	stateSync: RemoteEvent,
@@ -1135,12 +1136,12 @@ function HudController.init(remotes: ClientRemotes)
 		helpModal.Visible = false
 	end)
 
-	-- Settings Modal (Ngôn ngữ, BGM/SFX Slider, ReduceMotion, CameraFlip, Help)
+	-- Settings Modal (Ngôn ngữ, BGM/SFX, Đồ họa 3 mức, ReduceMotion, CameraFlip, Help)
 	local settingsModal = Instance.new("Frame")
 	settingsModal.Name = "SettingsModal"
 	settingsModal.AnchorPoint = Vector2.new(0.5, 0.5)
 	settingsModal.Position = UDim2.new(0.5, 0, 0.5, 0)
-	settingsModal.Size = UDim2.new(0.92, 0, 0, 316)
+	settingsModal.Size = UDim2.new(0.92, 0, 0, 384)
 	settingsModal.BackgroundColor3 = THEME.bgDark
 	settingsModal.Visible = false
 	settingsModal.ZIndex = 20
@@ -1149,7 +1150,7 @@ function HudController.init(remotes: ClientRemotes)
 	stroke(settingsModal, THEME.cyan, 2)
 	addPanelGradient(settingsModal, THEME.surface, THEME.bgDark)
 	local stMax = Instance.new("UISizeConstraint")
-	stMax.MaxSize = Vector2.new(390, 330)
+	stMax.MaxSize = Vector2.new(390, 384)
 	stMax.Parent = settingsModal
 
 	local setHeader = Instance.new("TextLabel")
@@ -1164,17 +1165,50 @@ function HudController.init(remotes: ClientRemotes)
 	setHeader.Parent = settingsModal
 	addTextLimit(setHeader, 11, 16)
 
-	local btnCloseSet = mkBtn(settingsModal, "CloseSettings", Localization.t(lang, "btn_close"), UDim2.new(0, 74, 0, 40), UDim2.new(1, -84, 0, 10), Color3.fromRGB(220, 38, 38))
+	local btnCloseSet = mkBtn(settingsModal, "CloseSettings", Localization.t(lang, "btn_close"), UDim2.new(0, 74, 0, 40), UDim2.new(1, -84, 0, 8), Color3.fromRGB(220, 38, 38))
 	btnCloseSet.MouseButton1Click:Connect(function()
 		settingsModal.Visible = false
 	end)
 
-	local btnSetLang = mkBtn(settingsModal, "SetLangBtn", "", UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 50), THEME.surfaceAlt)
-	local btnSetBgm = mkBtn(settingsModal, "SetBgmBtn", "", UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 94), THEME.surface)
-	local btnSetSfx = mkBtn(settingsModal, "SetSfxBtn", "", UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 138), THEME.surface)
-	local btnSetMotion = mkBtn(settingsModal, "SetMotionBtn", "", UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 182), THEME.surface)
-	local btnSetCam = mkBtn(settingsModal, "SetCamBtn", "", UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 226), THEME.surface)
-	local btnSetHelp = mkBtn(settingsModal, "SetHelpBtn", Localization.t(lang, "settings_help"), UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 270), Color3.fromRGB(147, 51, 234))
+	local settingsScroll = Instance.new("ScrollingFrame")
+	settingsScroll.Name = "SettingsScroll"
+	settingsScroll.Size = UDim2.new(1, -24, 1, -64)
+	settingsScroll.Position = UDim2.new(0, 12, 0, 54)
+	settingsScroll.BackgroundTransparency = 1
+	settingsScroll.BorderSizePixel = 0
+	settingsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	settingsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	settingsScroll.ScrollBarThickness = 4
+	settingsScroll.Parent = settingsModal
+	local settingsPad = Instance.new("UIPadding")
+	settingsPad.PaddingTop = UDim.new(0, 2)
+	settingsPad.PaddingBottom = UDim.new(0, 2)
+	settingsPad.PaddingLeft = UDim.new(0, 2)
+	settingsPad.PaddingRight = UDim.new(0, 6)
+	settingsPad.Parent = settingsScroll
+	local settingsList = Instance.new("UIListLayout")
+	settingsList.Padding = UDim.new(0, 5)
+	settingsList.SortOrder = Enum.SortOrder.LayoutOrder
+	settingsList.Parent = settingsScroll
+
+	local btnSetLang = mkBtn(settingsScroll, "SetLangBtn", "", UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 0), THEME.surfaceAlt)
+	btnSetLang.LayoutOrder = 1
+	local btnSetBgm = mkBtn(settingsScroll, "SetBgmBtn", "", UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 0), THEME.surface)
+	btnSetBgm.LayoutOrder = 2
+	local btnSetSfx = mkBtn(settingsScroll, "SetSfxBtn", "", UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 0), THEME.surface)
+	btnSetSfx.LayoutOrder = 3
+	local btnSetGraphics = mkBtn(settingsScroll, "SetGraphicsBtn", "", UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 0), THEME.surface)
+	btnSetGraphics.LayoutOrder = 4
+	local btnSetMotion = mkBtn(settingsScroll, "SetMotionBtn", "", UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 0), THEME.surface)
+	btnSetMotion.LayoutOrder = 5
+	local btnSetCam = mkBtn(settingsScroll, "SetCamBtn", "", UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 0), THEME.surface)
+	btnSetCam.LayoutOrder = 6
+	local btnSetHelp = mkBtn(settingsScroll, "SetHelpBtn", Localization.t(lang, "settings_help"), UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 0), Color3.fromRGB(147, 51, 234))
+	btnSetHelp.LayoutOrder = 7
+
+	local lastServerGraphicsQuality: number? = nil
+	local pendingGraphicsQuality: number? = nil
+	local pendingGraphicsDeadline = 0.0
 
 	local function refreshSettingsTexts()
 		setHeader.Text = Localization.t(lang, "settings_title")
@@ -1183,6 +1217,12 @@ function HudController.init(remotes: ClientRemotes)
 		btnSetBgm.Text = Localization.t(lang, "settings_bgm") .. ": " .. tostring(math.floor(EffectsAndAudioController.getBgmVolume() * 100 + 0.5)) .. "%"
 		local sfxPct = if EffectsAndAudioController.isSfxEnabled() then math.floor(EffectsAndAudioController.getSfxVolume() * 100 + 0.5) else 0
 		btnSetSfx.Text = Localization.t(lang, "settings_sfx") .. ": " .. tostring(sfxPct) .. "%"
+		local gfxLevel = EffectsAndAudioController.getGraphicsQuality()
+		local gfxLabel = if gfxLevel == 1
+			then Localization.t(lang, "opt_gfx_low")
+			elseif gfxLevel == 3 then Localization.t(lang, "opt_gfx_high")
+			else Localization.t(lang, "opt_gfx_med")
+		btnSetGraphics.Text = Localization.t(lang, "settings_graphics") .. ": " .. gfxLabel
 		btnSetMotion.Text = Localization.t(lang, "settings_reduce_motion") .. ": " .. Localization.t(lang, if EffectsAndAudioController.isReduceMotion() then "opt_on" else "opt_off")
 		btnSetCam.Text = Localization.t(lang, "settings_cam_flip") .. ": " .. Localization.t(lang, if GravityController.isFullCameraFlip() then "opt_cam_full" else "opt_cam_comfort")
 		btnSetHelp.Text = Localization.t(lang, "settings_help")
@@ -1604,6 +1644,15 @@ function HudController.init(remotes: ClientRemotes)
 		end
 		refreshSettingsTexts()
 	end)
+	btnSetGraphics.MouseButton1Click:Connect(function()
+		local curGfx = EffectsAndAudioController.getGraphicsQuality()
+		local nxtGfx = (curGfx % 3) + 1
+		pendingGraphicsQuality = nxtGfx
+		pendingGraphicsDeadline = os.clock() + 1.5
+		EffectsAndAudioController.setGraphicsQuality(nxtGfx)
+		refreshSettingsTexts()
+		remotes.setGraphics:FireServer(nxtGfx)
+	end)
 	btnSetMotion.MouseButton1Click:Connect(function()
 		EffectsAndAudioController.setReduceMotion(not EffectsAndAudioController.isReduceMotion())
 		refreshSettingsTexts()
@@ -1666,6 +1715,23 @@ function HudController.init(remotes: ClientRemotes)
 		lastState = st
 		if st.playerData.loaded then
 			profileLoaded = true
+		end
+		local srvGfxRaw = st.playerData.graphicsQuality
+		local srvGfx = if type(srvGfxRaw) == "number" then math.clamp(math.floor(srvGfxRaw), 1, 3) else 2
+		if pendingGraphicsQuality ~= nil then
+			if srvGfx == pendingGraphicsQuality then
+				pendingGraphicsQuality = nil
+				lastServerGraphicsQuality = srvGfx
+			elseif os.clock() >= pendingGraphicsDeadline then
+				pendingGraphicsQuality = nil
+				lastServerGraphicsQuality = srvGfx
+				EffectsAndAudioController.setGraphicsQuality(srvGfx)
+				refreshSettingsTexts()
+			end
+		elseif lastServerGraphicsQuality ~= srvGfx then
+			lastServerGraphicsQuality = srvGfx
+			EffectsAndAudioController.setGraphicsQuality(srvGfx)
+			refreshSettingsTexts()
 		end
 		currentRole = st.playerData.role
 		currentGrav = st.playerData.gravityDir

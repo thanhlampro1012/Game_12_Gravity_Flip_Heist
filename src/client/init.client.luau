@@ -24,6 +24,7 @@ vfxR.OnClientEvent:Connect(function(kindRaw: unknown, posRaw: unknown, colRaw: u
 	EffectsAndAudioController.handleVfxEvent(kindRaw :: string, pos, col)
 end)
 
+EffectsAndAudioController.setGraphicsQuality(2)
 GravityController.init()
 HudController.init({
 	flipGravity = wr(RemoteNames.FLIP_GRAVITY),
@@ -32,6 +33,7 @@ HudController.init({
 	shopAction = wr(RemoteNames.SHOP_ACTION),
 	monetizeRequest = wr(RemoteNames.MONETIZE_REQUEST),
 	setLanguage = wr(RemoteNames.SET_LANGUAGE),
+	setGraphics = wr(RemoteNames.SET_GRAPHICS),
 	voteMap = wr(RemoteNames.VOTE_MAP),
 	tutorialAction = wr(RemoteNames.TUTORIAL_ACTION),
 	stateSync = wr(RemoteNames.STATE_SYNC),

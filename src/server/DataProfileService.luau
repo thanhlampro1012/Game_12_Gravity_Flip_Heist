@@ -41,6 +41,7 @@ export type StoredProfile = {
 	redeemedCodes: { [string]: boolean },
 	processedReceipts: { string },
 	stormCredits: number,
+	graphicsQuality: number,
 }
 
 export type QuestSpec = {
@@ -114,6 +115,7 @@ local function defaultProf(): StoredProfile
 		redeemedCodes = {},
 		processedReceipts = {},
 		stormCredits = 0,
+		graphicsQuality = 2,
 	}
 end
 
@@ -211,6 +213,12 @@ local function migrateRawProfile(raw: unknown): StoredProfile
 		end
 		while #p.processedReceipts > MAX_RECEIPTS_FIFO do
 			table.remove(p.processedReceipts, 1)
+		end
+	end
+	if type(tbl.graphicsQuality) == "number" then
+		local q = tbl.graphicsQuality :: number
+		if q == q and math.abs(q) ~= math.huge then
+			p.graphicsQuality = math.clamp(math.floor(q), 1, 3)
 		end
 	end
 	p.schemaVersion = SCHEMA_VERSION
@@ -561,6 +569,18 @@ function DataProfileService.completeTutorial(plr: Player, rewardCoins: number): 
 		DataProfileService.addCoins(plr, rewardCoins, false)
 	end
 	return true
+end
+
+function DataProfileService.setGraphicsQuality(plr: Player, level: number): number?
+	if level ~= 1 and level ~= 2 and level ~= 3 then
+		return nil
+	end
+	local p = DataProfileService.get(plr)
+	if p.graphicsQuality ~= level then
+		p.graphicsQuality = level
+		dirty[plr.UserId] = true
+	end
+	return p.graphicsQuality
 end
 
 function DataProfileService.hasProcessedReceipt(plr: Player, purchaseId: string): boolean

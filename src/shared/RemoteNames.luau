@@ -9,6 +9,7 @@ local RemoteNames = {
 	SHOP_ACTION = "ShopAction",
 	MONETIZE_REQUEST = "MonetizeRequest",
 	SET_LANGUAGE = "SetLanguage",
+	SET_GRAPHICS = "SetGraphics",
 	STATE_SYNC = "StateSync",
 	TOAST_NOTIFY = "ToastNotify",
 	VFX_EVENT = "VfxEvent",

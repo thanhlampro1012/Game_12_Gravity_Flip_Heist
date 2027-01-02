@@ -8,22 +8,171 @@ local Workspace = game:GetService("Workspace")
 
 local EffectsAndAudioController = {}
 
+type GraphicsPreset = {
+	globalShadows: boolean,
+	maxActiveWaves: number,
+	allowInnerWave: boolean,
+	stormBloomEnabled: boolean,
+	stormBloomIntensity: number,
+	stormBloomSize: number,
+	stormTintColor: Color3,
+	stormTintSaturation: number,
+	stormTintContrast: number,
+	particleRateScale: number,
+	sparklesEnabled: boolean,
+}
+
+local GRAPHICS_PRESETS: { [number]: GraphicsPreset } = {
+	[1] = {
+		globalShadows = false,
+		maxActiveWaves = 3,
+		allowInnerWave = false,
+		stormBloomEnabled = false,
+		stormBloomIntensity = 0,
+		stormBloomSize = 10,
+		stormTintColor = Color3.fromRGB(236, 218, 254),
+		stormTintSaturation = 0.08,
+		stormTintContrast = 0.05,
+		particleRateScale = 0.25,
+		sparklesEnabled = false,
+	},
+	[2] = {
+		globalShadows = true,
+		maxActiveWaves = 6,
+		allowInnerWave = true,
+		stormBloomEnabled = true,
+		stormBloomIntensity = 0.2,
+		stormBloomSize = 14,
+		stormTintColor = Color3.fromRGB(224, 194, 254),
+		stormTintSaturation = 0.16,
+		stormTintContrast = 0.1,
+		particleRateScale = 0.65,
+		sparklesEnabled = true,
+	},
+	[3] = {
+		globalShadows = true,
+		maxActiveWaves = 10,
+		allowInnerWave = true,
+		stormBloomEnabled = true,
+		stormBloomIntensity = 0.35,
+		stormBloomSize = 18,
+		stormTintColor = Color3.fromRGB(216, 180, 254),
+		stormTintSaturation = 0.22,
+		stormTintContrast = 0.14,
+		particleRateScale = 1.0,
+		sparklesEnabled = true,
+	},
+}
+
 local sfxEnabled = true
 local reduceMotion = false
+local graphicsQuality = 2
 local bgmVolume = 0.22
 local sfxVolume = 0.45
 local currentBgmKey = ""
 local activeWaveCount = 0
-local MAX_ACTIVE_WAVES = 10
+local MAX_ACTIVE_WAVES = GRAPHICS_PRESETS[2].maxActiveWaves
+local stormAtmosphereActive = false
 
 local bgmGroup: SoundGroup? = nil
 local sfxGroup: SoundGroup? = nil
 local bgmSound: Sound? = nil
 local stormTint: ColorCorrectionEffect? = nil
 local stormBloom: BloomEffect? = nil
+local descendantConn: RBXScriptConnection? = nil
 local baseFov = 70
 local fovKickSeq = 0
 local fovKickActive = false
+
+local function ensureStormEffects(): (ColorCorrectionEffect, BloomEffect)
+	if not stormTint or stormTint.Parent == nil then
+		local existing = Lighting:FindFirstChild("GravityStormTint")
+		if existing and existing:IsA("ColorCorrectionEffect") then
+			stormTint = existing
+		else
+			local cc = Instance.new("ColorCorrectionEffect")
+			cc.Name = "GravityStormTint"
+			cc.Enabled = false
+			cc.TintColor = Color3.fromRGB(255, 255, 255)
+			cc.Saturation = 0
+			cc.Contrast = 0
+			cc.Parent = Lighting
+			stormTint = cc
+		end
+	end
+	if not stormBloom or stormBloom.Parent == nil then
+		local existing = Lighting:FindFirstChild("GravityStormBloom")
+		if existing and existing:IsA("BloomEffect") then
+			stormBloom = existing
+		else
+			local bl = Instance.new("BloomEffect")
+			bl.Name = "GravityStormBloom"
+			bl.Enabled = false
+			bl.Intensity = 0.35
+			bl.Size = 18
+			bl.Threshold = 1.2
+			bl.Parent = Lighting
+			stormBloom = bl
+		end
+	end
+	return stormTint :: ColorCorrectionEffect, stormBloom :: BloomEffect
+end
+
+local function applyStormAtmosphere()
+	local cc, bl = ensureStormEffects()
+	local preset = GRAPHICS_PRESETS[graphicsQuality] or GRAPHICS_PRESETS[2]
+	if stormAtmosphereActive then
+		cc.Enabled = true
+		cc.TintColor = preset.stormTintColor
+		cc.Saturation = preset.stormTintSaturation
+		cc.Contrast = preset.stormTintContrast
+		bl.Intensity = preset.stormBloomIntensity
+		bl.Size = preset.stormBloomSize
+		bl.Enabled = preset.stormBloomEnabled and (not reduceMotion)
+	else
+		cc.Enabled = false
+		cc.TintColor = Color3.fromRGB(255, 255, 255)
+		cc.Saturation = 0
+		cc.Contrast = 0
+		bl.Enabled = false
+	end
+end
+
+local function applyDecorativeInstance(inst: Instance, preset: GraphicsPreset)
+	if inst:IsA("ParticleEmitter") then
+		local origRaw = inst:GetAttribute("ClientOrigRate")
+		local origRate: number
+		if type(origRaw) == "number" then
+			origRate = origRaw :: number
+		else
+			origRate = inst.Rate
+			inst:SetAttribute("ClientOrigRate", origRate)
+		end
+		inst.Rate = math.max(0, origRate * preset.particleRateScale)
+	elseif inst:IsA("Sparkles") then
+		local origRaw = inst:GetAttribute("ClientOrigEnabled")
+		local origEnabled: boolean
+		if type(origRaw) == "boolean" then
+			origEnabled = origRaw :: boolean
+		else
+			origEnabled = inst.Enabled
+			inst:SetAttribute("ClientOrigEnabled", origEnabled)
+		end
+		inst.Enabled = origEnabled and preset.sparklesEnabled
+	end
+end
+
+local function ensureDescendantHook()
+	if descendantConn then
+		return
+	end
+	descendantConn = Workspace.DescendantAdded:Connect(function(inst: Instance)
+		if inst:IsA("ParticleEmitter") or inst:IsA("Sparkles") then
+			local preset = GRAPHICS_PRESETS[graphicsQuality] or GRAPHICS_PRESETS[2]
+			applyDecorativeInstance(inst, preset)
+		end
+	end)
+end
 
 local function ensureGroups(): (SoundGroup, SoundGroup)
 	if not bgmGroup or bgmGroup.Parent == nil then
@@ -87,10 +236,34 @@ end
 
 function EffectsAndAudioController.setReduceMotion(enabled: boolean)
 	reduceMotion = enabled
+	if stormAtmosphereActive or stormTint ~= nil or stormBloom ~= nil then
+		applyStormAtmosphere()
+	end
 end
 
 function EffectsAndAudioController.isReduceMotion(): boolean
 	return reduceMotion
+end
+
+function EffectsAndAudioController.setGraphicsQuality(level: number)
+	local clamped = if level == level and math.abs(level) ~= math.huge then math.clamp(math.floor(level), 1, 3) else 2
+	graphicsQuality = clamped
+	local preset = GRAPHICS_PRESETS[clamped] or GRAPHICS_PRESETS[2]
+	MAX_ACTIVE_WAVES = preset.maxActiveWaves
+	Lighting.GlobalShadows = preset.globalShadows
+	if stormAtmosphereActive or stormTint ~= nil or stormBloom ~= nil then
+		applyStormAtmosphere()
+	end
+	ensureDescendantHook()
+	for _, desc in ipairs(Workspace:GetDescendants()) do
+		if desc:IsA("ParticleEmitter") or desc:IsA("Sparkles") then
+			applyDecorativeInstance(desc, preset)
+		end
+	end
+end
+
+function EffectsAndAudioController.getGraphicsQuality(): number
+	return graphicsQuality
 end
 
 local function playSfxAsset(soundId: string, pitch: number, volume: number)
@@ -192,7 +365,8 @@ function EffectsAndAudioController.spawnFlipWave(pos: Vector3, isCeiling: boolea
 	end)
 
 	-- Lớp vòng lõi mỏng giãn nhanh tạo chiều sâu cho xung trọng lực
-	if activeWaveCount < MAX_ACTIVE_WAVES then
+	local preset = GRAPHICS_PRESETS[graphicsQuality] or GRAPHICS_PRESETS[2]
+	if preset.allowInnerWave and activeWaveCount < MAX_ACTIVE_WAVES then
 		activeWaveCount += 1
 		local inner = Instance.new("Part")
 		inner.Name = "GravityWaveCore"
@@ -221,51 +395,8 @@ function EffectsAndAudioController.spawnFlipWave(pos: Vector3, isCeiling: boolea
 end
 
 function EffectsAndAudioController.setStormAtmosphere(active: boolean)
-	if not stormTint or stormTint.Parent == nil then
-		local existing = Lighting:FindFirstChild("GravityStormTint")
-		if existing and existing:IsA("ColorCorrectionEffect") then
-			stormTint = existing
-		else
-			local cc = Instance.new("ColorCorrectionEffect")
-			cc.Name = "GravityStormTint"
-			cc.Enabled = false
-			cc.TintColor = Color3.fromRGB(255, 255, 255)
-			cc.Saturation = 0
-			cc.Contrast = 0
-			cc.Parent = Lighting
-			stormTint = cc
-		end
-	end
-	if not stormBloom or stormBloom.Parent == nil then
-		local existing = Lighting:FindFirstChild("GravityStormBloom")
-		if existing and existing:IsA("BloomEffect") then
-			stormBloom = existing
-		else
-			local bl = Instance.new("BloomEffect")
-			bl.Name = "GravityStormBloom"
-			bl.Enabled = false
-			bl.Intensity = 0.35
-			bl.Size = 18
-			bl.Threshold = 1.2
-			bl.Parent = Lighting
-			stormBloom = bl
-		end
-	end
-	local cc = stormTint :: ColorCorrectionEffect
-	local bl = stormBloom :: BloomEffect
-	if active then
-		cc.Enabled = true
-		cc.TintColor = Color3.fromRGB(216, 180, 254)
-		cc.Saturation = 0.22
-		cc.Contrast = 0.14
-		bl.Enabled = not reduceMotion
-	else
-		cc.Enabled = false
-		cc.TintColor = Color3.fromRGB(255, 255, 255)
-		cc.Saturation = 0
-		cc.Contrast = 0
-		bl.Enabled = false
-	end
+	stormAtmosphereActive = active
+	applyStormAtmosphere()
 end
 
 function EffectsAndAudioController.onFlipFeedback(isCeiling: boolean)

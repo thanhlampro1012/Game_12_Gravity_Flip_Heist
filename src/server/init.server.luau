@@ -40,6 +40,7 @@ local swapR = mkR(RemoteNames.SWITCH_TEAM)
 local shopR = mkR(RemoteNames.SHOP_ACTION)
 local monR = mkR(RemoteNames.MONETIZE_REQUEST)
 local langR = mkR(RemoteNames.SET_LANGUAGE)
+local gfxR = mkR(RemoteNames.SET_GRAPHICS)
 local syncR = mkR(RemoteNames.STATE_SYNC)
 local toastR = mkR(RemoteNames.TOAST_NOTIFY)
 local vfxR = mkR(RemoteNames.VFX_EVENT)
@@ -247,6 +248,22 @@ langR.OnServerEvent:Connect(function(plr: Player, langRaw: unknown)
 	end
 	if langRaw == "en" or langRaw == "vi" then
 		HeistRoundService.setLanguage(plr, langRaw :: "en" | "vi")
+	end
+end)
+
+gfxR.OnServerEvent:Connect(function(plr: Player, levelRaw: unknown)
+	if not DataProfileService.isReady(plr) or not SecurityGuard.checkRateLimit(plr, "graphics", 0.25, 4) then
+		return
+	end
+	if typeof(levelRaw) ~= "number" then
+		return
+	end
+	local level = levelRaw :: number
+	if level ~= 1 and level ~= 2 and level ~= 3 then
+		return
+	end
+	if DataProfileService.setGraphicsQuality(plr, level) ~= nil then
+		HeistRoundService.syncPlayer(plr)
 	end
 end)
 

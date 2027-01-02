@@ -80,6 +80,7 @@ export type PlayerSnapshot = {
 	dailyQuestProgress: number,
 	dailyQuestGoal: number,
 	dailyQuestClaimed: boolean,
+	graphicsQuality: number,
 }
 
 export type StatePayload = {

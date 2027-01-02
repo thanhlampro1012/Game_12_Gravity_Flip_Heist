@@ -788,6 +788,7 @@ export type PlayerSnapshot = {
 	dailyQuestProgress: number,
 	dailyQuestGoal: number,
 	dailyQuestClaimed: boolean,
+	graphicsQuality: number,
 }
 
 export type StatePayload = {
@@ -947,11 +948,15 @@ local STRINGS: { [string]: { en: string, vi: string } } = {
 	settings_lang = { en = "Language", vi = "Ngôn ngữ" },
 	settings_bgm = { en = "BGM Volume", vi = "Âm lượng Nhạc" },
 	settings_sfx = { en = "SFX Volume", vi = "Âm lượng SFX" },
+	settings_graphics = { en = "Graphics", vi = "Đồ họa" },
 	settings_reduce_motion = { en = "Reduce Motion", vi = "Giảm chuyển động" },
 	settings_cam_flip = { en = "Camera Flip", vi = "Lật Camera" },
 	settings_help = { en = "HOW TO PLAY", vi = "HƯỚNG DẪN" },
 	opt_on = { en = "ON", vi = "BẬT" },
 	opt_off = { en = "OFF", vi = "TẮT" },
+	opt_gfx_low = { en = "LOW", vi = "THẤP" },
+	opt_gfx_med = { en = "MEDIUM", vi = "TRUNG BÌNH" },
+	opt_gfx_high = { en = "HIGH", vi = "CAO" },
 	opt_cam_comfort = { en = "COMFORT", vi = "ÊM MẮT" },
 	opt_cam_full = { en = "FULL 180°", vi = "LẬT 180°" },
 	tab_upgrades = { en = "UPGRADES", vi = "NÂNG CẤP" },
@@ -1389,6 +1394,7 @@ local RemoteNames = {
 	SHOP_ACTION = "ShopAction",
 	MONETIZE_REQUEST = "MonetizeRequest",
 	SET_LANGUAGE = "SetLanguage",
+	SET_GRAPHICS = "SetGraphics",
 	STATE_SYNC = "StateSync",
 	TOAST_NOTIFY = "ToastNotify",
 	VFX_EVENT = "VfxEvent",
@@ -1444,6 +1450,7 @@ local swapR = mkR(RemoteNames.SWITCH_TEAM)
 local shopR = mkR(RemoteNames.SHOP_ACTION)
 local monR = mkR(RemoteNames.MONETIZE_REQUEST)
 local langR = mkR(RemoteNames.SET_LANGUAGE)
+local gfxR = mkR(RemoteNames.SET_GRAPHICS)
 local syncR = mkR(RemoteNames.STATE_SYNC)
 local toastR = mkR(RemoteNames.TOAST_NOTIFY)
 local vfxR = mkR(RemoteNames.VFX_EVENT)
@@ -1654,6 +1661,22 @@ langR.OnServerEvent:Connect(function(plr: Player, langRaw: unknown)
 	end
 end)
 
+gfxR.OnServerEvent:Connect(function(plr: Player, levelRaw: unknown)
+	if not DataProfileService.isReady(plr) or not SecurityGuard.checkRateLimit(plr, "graphics", 0.25, 4) then
+		return
+	end
+	if typeof(levelRaw) ~= "number" then
+		return
+	end
+	local level = levelRaw :: number
+	if level ~= 1 and level ~= 2 and level ~= 3 then
+		return
+	end
+	if DataProfileService.setGraphicsQuality(plr, level) ~= nil then
+		HeistRoundService.syncPlayer(plr)
+	end
+end)
+
 voteR.OnServerEvent:Connect(function(plr: Player, mapIdRaw: unknown)
 	if not DataProfileService.isReady(plr) or not SecurityGuard.checkRateLimit(plr, "vote", 0.3, 4) then
 		return
@@ -1837,6 +1860,7 @@ export type StoredProfile = {
 	redeemedCodes: { [string]: boolean },
 	processedReceipts: { string },
 	stormCredits: number,
+	graphicsQuality: number,
 }
 
 export type QuestSpec = {
@@ -1910,6 +1934,7 @@ local function defaultProf(): StoredProfile
 		redeemedCodes = {},
 		processedReceipts = {},
 		stormCredits = 0,
+		graphicsQuality = 2,
 	}
 end
 
@@ -2007,6 +2032,12 @@ local function migrateRawProfile(raw: unknown): StoredProfile
 		end
 		while #p.processedReceipts > MAX_RECEIPTS_FIFO do
 			table.remove(p.processedReceipts, 1)
+		end
+	end
+	if type(tbl.graphicsQuality) == "number" then
+		local q = tbl.graphicsQuality :: number
+		if q == q and math.abs(q) ~= math.huge then
+			p.graphicsQuality = math.clamp(math.floor(q), 1, 3)
 		end
 	end
 	p.schemaVersion = SCHEMA_VERSION
@@ -2357,6 +2388,18 @@ function DataProfileService.completeTutorial(plr: Player, rewardCoins: number): 
 		DataProfileService.addCoins(plr, rewardCoins, false)
 	end
 	return true
+end
+
+function DataProfileService.setGraphicsQuality(plr: Player, level: number): number?
+	if level ~= 1 and level ~= 2 and level ~= 3 then
+		return nil
+	end
+	local p = DataProfileService.get(plr)
+	if p.graphicsQuality ~= level then
+		p.graphicsQuality = level
+		dirty[plr.UserId] = true
+	end
+	return p.graphicsQuality
 end
 
 function DataProfileService.hasProcessedReceipt(plr: Player, purchaseId: string): boolean
@@ -3870,6 +3913,7 @@ local function syncPlayer(plr: Player)
 			dailyQuestProgress = prof.dailyQuestProgress,
 			dailyQuestGoal = qSpec.goal,
 			dailyQuestClaimed = prof.dailyQuestClaimed,
+			graphicsQuality = prof.graphicsQuality,
 		},
 		bannerEn = bannerEn,
 		bannerVi = bannerVi,
@@ -6412,6 +6456,7 @@ vfxR.OnClientEvent:Connect(function(kindRaw: unknown, posRaw: unknown, colRaw: u
 	EffectsAndAudioController.handleVfxEvent(kindRaw :: string, pos, col)
 end)
 
+EffectsAndAudioController.setGraphicsQuality(2)
 GravityController.init()
 HudController.init({
 	flipGravity = wr(RemoteNames.FLIP_GRAVITY),
@@ -6420,6 +6465,7 @@ HudController.init({
 	shopAction = wr(RemoteNames.SHOP_ACTION),
 	monetizeRequest = wr(RemoteNames.MONETIZE_REQUEST),
 	setLanguage = wr(RemoteNames.SET_LANGUAGE),
+	setGraphics = wr(RemoteNames.SET_GRAPHICS),
 	voteMap = wr(RemoteNames.VOTE_MAP),
 	tutorialAction = wr(RemoteNames.TUTORIAL_ACTION),
 	stateSync = wr(RemoteNames.STATE_SYNC),
@@ -6436,22 +6482,171 @@ local Workspace = game:GetService("Workspace")
 
 local EffectsAndAudioController = {}
 
+type GraphicsPreset = {
+	globalShadows: boolean,
+	maxActiveWaves: number,
+	allowInnerWave: boolean,
+	stormBloomEnabled: boolean,
+	stormBloomIntensity: number,
+	stormBloomSize: number,
+	stormTintColor: Color3,
+	stormTintSaturation: number,
+	stormTintContrast: number,
+	particleRateScale: number,
+	sparklesEnabled: boolean,
+}
+
+local GRAPHICS_PRESETS: { [number]: GraphicsPreset } = {
+	[1] = {
+		globalShadows = false,
+		maxActiveWaves = 3,
+		allowInnerWave = false,
+		stormBloomEnabled = false,
+		stormBloomIntensity = 0,
+		stormBloomSize = 10,
+		stormTintColor = Color3.fromRGB(236, 218, 254),
+		stormTintSaturation = 0.08,
+		stormTintContrast = 0.05,
+		particleRateScale = 0.25,
+		sparklesEnabled = false,
+	},
+	[2] = {
+		globalShadows = true,
+		maxActiveWaves = 6,
+		allowInnerWave = true,
+		stormBloomEnabled = true,
+		stormBloomIntensity = 0.2,
+		stormBloomSize = 14,
+		stormTintColor = Color3.fromRGB(224, 194, 254),
+		stormTintSaturation = 0.16,
+		stormTintContrast = 0.1,
+		particleRateScale = 0.65,
+		sparklesEnabled = true,
+	},
+	[3] = {
+		globalShadows = true,
+		maxActiveWaves = 10,
+		allowInnerWave = true,
+		stormBloomEnabled = true,
+		stormBloomIntensity = 0.35,
+		stormBloomSize = 18,
+		stormTintColor = Color3.fromRGB(216, 180, 254),
+		stormTintSaturation = 0.22,
+		stormTintContrast = 0.14,
+		particleRateScale = 1.0,
+		sparklesEnabled = true,
+	},
+}
+
 local sfxEnabled = true
 local reduceMotion = false
+local graphicsQuality = 2
 local bgmVolume = 0.22
 local sfxVolume = 0.45
 local currentBgmKey = ""
 local activeWaveCount = 0
-local MAX_ACTIVE_WAVES = 10
+local MAX_ACTIVE_WAVES = GRAPHICS_PRESETS[2].maxActiveWaves
+local stormAtmosphereActive = false
 
 local bgmGroup: SoundGroup? = nil
 local sfxGroup: SoundGroup? = nil
 local bgmSound: Sound? = nil
 local stormTint: ColorCorrectionEffect? = nil
 local stormBloom: BloomEffect? = nil
+local descendantConn: RBXScriptConnection? = nil
 local baseFov = 70
 local fovKickSeq = 0
 local fovKickActive = false
+
+local function ensureStormEffects(): (ColorCorrectionEffect, BloomEffect)
+	if not stormTint or stormTint.Parent == nil then
+		local existing = Lighting:FindFirstChild("GravityStormTint")
+		if existing and existing:IsA("ColorCorrectionEffect") then
+			stormTint = existing
+		else
+			local cc = Instance.new("ColorCorrectionEffect")
+			cc.Name = "GravityStormTint"
+			cc.Enabled = false
+			cc.TintColor = Color3.fromRGB(255, 255, 255)
+			cc.Saturation = 0
+			cc.Contrast = 0
+			cc.Parent = Lighting
+			stormTint = cc
+		end
+	end
+	if not stormBloom or stormBloom.Parent == nil then
+		local existing = Lighting:FindFirstChild("GravityStormBloom")
+		if existing and existing:IsA("BloomEffect") then
+			stormBloom = existing
+		else
+			local bl = Instance.new("BloomEffect")
+			bl.Name = "GravityStormBloom"
+			bl.Enabled = false
+			bl.Intensity = 0.35
+			bl.Size = 18
+			bl.Threshold = 1.2
+			bl.Parent = Lighting
+			stormBloom = bl
+		end
+	end
+	return stormTint :: ColorCorrectionEffect, stormBloom :: BloomEffect
+end
+
+local function applyStormAtmosphere()
+	local cc, bl = ensureStormEffects()
+	local preset = GRAPHICS_PRESETS[graphicsQuality] or GRAPHICS_PRESETS[2]
+	if stormAtmosphereActive then
+		cc.Enabled = true
+		cc.TintColor = preset.stormTintColor
+		cc.Saturation = preset.stormTintSaturation
+		cc.Contrast = preset.stormTintContrast
+		bl.Intensity = preset.stormBloomIntensity
+		bl.Size = preset.stormBloomSize
+		bl.Enabled = preset.stormBloomEnabled and (not reduceMotion)
+	else
+		cc.Enabled = false
+		cc.TintColor = Color3.fromRGB(255, 255, 255)
+		cc.Saturation = 0
+		cc.Contrast = 0
+		bl.Enabled = false
+	end
+end
+
+local function applyDecorativeInstance(inst: Instance, preset: GraphicsPreset)
+	if inst:IsA("ParticleEmitter") then
+		local origRaw = inst:GetAttribute("ClientOrigRate")
+		local origRate: number
+		if type(origRaw) == "number" then
+			origRate = origRaw :: number
+		else
+			origRate = inst.Rate
+			inst:SetAttribute("ClientOrigRate", origRate)
+		end
+		inst.Rate = math.max(0, origRate * preset.particleRateScale)
+	elseif inst:IsA("Sparkles") then
+		local origRaw = inst:GetAttribute("ClientOrigEnabled")
+		local origEnabled: boolean
+		if type(origRaw) == "boolean" then
+			origEnabled = origRaw :: boolean
+		else
+			origEnabled = inst.Enabled
+			inst:SetAttribute("ClientOrigEnabled", origEnabled)
+		end
+		inst.Enabled = origEnabled and preset.sparklesEnabled
+	end
+end
+
+local function ensureDescendantHook()
+	if descendantConn then
+		return
+	end
+	descendantConn = Workspace.DescendantAdded:Connect(function(inst: Instance)
+		if inst:IsA("ParticleEmitter") or inst:IsA("Sparkles") then
+			local preset = GRAPHICS_PRESETS[graphicsQuality] or GRAPHICS_PRESETS[2]
+			applyDecorativeInstance(inst, preset)
+		end
+	end)
+end
 
 local function ensureGroups(): (SoundGroup, SoundGroup)
 	if not bgmGroup or bgmGroup.Parent == nil then
@@ -6515,10 +6710,34 @@ end
 
 function EffectsAndAudioController.setReduceMotion(enabled: boolean)
 	reduceMotion = enabled
+	if stormAtmosphereActive or stormTint ~= nil or stormBloom ~= nil then
+		applyStormAtmosphere()
+	end
 end
 
 function EffectsAndAudioController.isReduceMotion(): boolean
 	return reduceMotion
+end
+
+function EffectsAndAudioController.setGraphicsQuality(level: number)
+	local clamped = if level == level and math.abs(level) ~= math.huge then math.clamp(math.floor(level), 1, 3) else 2
+	graphicsQuality = clamped
+	local preset = GRAPHICS_PRESETS[clamped] or GRAPHICS_PRESETS[2]
+	MAX_ACTIVE_WAVES = preset.maxActiveWaves
+	Lighting.GlobalShadows = preset.globalShadows
+	if stormAtmosphereActive or stormTint ~= nil or stormBloom ~= nil then
+		applyStormAtmosphere()
+	end
+	ensureDescendantHook()
+	for _, desc in ipairs(Workspace:GetDescendants()) do
+		if desc:IsA("ParticleEmitter") or desc:IsA("Sparkles") then
+			applyDecorativeInstance(desc, preset)
+		end
+	end
+end
+
+function EffectsAndAudioController.getGraphicsQuality(): number
+	return graphicsQuality
 end
 
 local function playSfxAsset(soundId: string, pitch: number, volume: number)
@@ -6620,7 +6839,8 @@ function EffectsAndAudioController.spawnFlipWave(pos: Vector3, isCeiling: boolea
 	end)
 
 	-- Lớp vòng lõi mỏng giãn nhanh tạo chiều sâu cho xung trọng lực
-	if activeWaveCount < MAX_ACTIVE_WAVES then
+	local preset = GRAPHICS_PRESETS[graphicsQuality] or GRAPHICS_PRESETS[2]
+	if preset.allowInnerWave and activeWaveCount < MAX_ACTIVE_WAVES then
 		activeWaveCount += 1
 		local inner = Instance.new("Part")
 		inner.Name = "GravityWaveCore"
@@ -6649,51 +6869,8 @@ function EffectsAndAudioController.spawnFlipWave(pos: Vector3, isCeiling: boolea
 end
 
 function EffectsAndAudioController.setStormAtmosphere(active: boolean)
-	if not stormTint or stormTint.Parent == nil then
-		local existing = Lighting:FindFirstChild("GravityStormTint")
-		if existing and existing:IsA("ColorCorrectionEffect") then
-			stormTint = existing
-		else
-			local cc = Instance.new("ColorCorrectionEffect")
-			cc.Name = "GravityStormTint"
-			cc.Enabled = false
-			cc.TintColor = Color3.fromRGB(255, 255, 255)
-			cc.Saturation = 0
-			cc.Contrast = 0
-			cc.Parent = Lighting
-			stormTint = cc
-		end
-	end
-	if not stormBloom or stormBloom.Parent == nil then
-		local existing = Lighting:FindFirstChild("GravityStormBloom")
-		if existing and existing:IsA("BloomEffect") then
-			stormBloom = existing
-		else
-			local bl = Instance.new("BloomEffect")
-			bl.Name = "GravityStormBloom"
-			bl.Enabled = false
-			bl.Intensity = 0.35
-			bl.Size = 18
-			bl.Threshold = 1.2
-			bl.Parent = Lighting
-			stormBloom = bl
-		end
-	end
-	local cc = stormTint :: ColorCorrectionEffect
-	local bl = stormBloom :: BloomEffect
-	if active then
-		cc.Enabled = true
-		cc.TintColor = Color3.fromRGB(216, 180, 254)
-		cc.Saturation = 0.22
-		cc.Contrast = 0.14
-		bl.Enabled = not reduceMotion
-	else
-		cc.Enabled = false
-		cc.TintColor = Color3.fromRGB(255, 255, 255)
-		cc.Saturation = 0
-		cc.Contrast = 0
-		bl.Enabled = false
-	end
+	stormAtmosphereActive = active
+	applyStormAtmosphere()
 end
 
 function EffectsAndAudioController.onFlipFeedback(isCeiling: boolean)
@@ -6979,6 +7156,7 @@ export type ClientRemotes = {
 	shopAction: RemoteEvent,
 	monetizeRequest: RemoteEvent,
 	setLanguage: RemoteEvent,
+	setGraphics: RemoteEvent,
 	voteMap: RemoteEvent,
 	tutorialAction: RemoteEvent,
 	stateSync: RemoteEvent,
@@ -8079,12 +8257,12 @@ function HudController.init(remotes: ClientRemotes)
 		helpModal.Visible = false
 	end)
 
-	-- Settings Modal (Ngôn ngữ, BGM/SFX Slider, ReduceMotion, CameraFlip, Help)
+	-- Settings Modal (Ngôn ngữ, BGM/SFX, Đồ họa 3 mức, ReduceMotion, CameraFlip, Help)
 	local settingsModal = Instance.new("Frame")
 	settingsModal.Name = "SettingsModal"
 	settingsModal.AnchorPoint = Vector2.new(0.5, 0.5)
 	settingsModal.Position = UDim2.new(0.5, 0, 0.5, 0)
-	settingsModal.Size = UDim2.new(0.92, 0, 0, 316)
+	settingsModal.Size = UDim2.new(0.92, 0, 0, 384)
 	settingsModal.BackgroundColor3 = THEME.bgDark
 	settingsModal.Visible = false
 	settingsModal.ZIndex = 20
@@ -8093,7 +8271,7 @@ function HudController.init(remotes: ClientRemotes)
 	stroke(settingsModal, THEME.cyan, 2)
 	addPanelGradient(settingsModal, THEME.surface, THEME.bgDark)
 	local stMax = Instance.new("UISizeConstraint")
-	stMax.MaxSize = Vector2.new(390, 330)
+	stMax.MaxSize = Vector2.new(390, 384)
 	stMax.Parent = settingsModal
 
 	local setHeader = Instance.new("TextLabel")
@@ -8108,17 +8286,50 @@ function HudController.init(remotes: ClientRemotes)
 	setHeader.Parent = settingsModal
 	addTextLimit(setHeader, 11, 16)
 
-	local btnCloseSet = mkBtn(settingsModal, "CloseSettings", Localization.t(lang, "btn_close"), UDim2.new(0, 74, 0, 40), UDim2.new(1, -84, 0, 10), Color3.fromRGB(220, 38, 38))
+	local btnCloseSet = mkBtn(settingsModal, "CloseSettings", Localization.t(lang, "btn_close"), UDim2.new(0, 74, 0, 40), UDim2.new(1, -84, 0, 8), Color3.fromRGB(220, 38, 38))
 	btnCloseSet.MouseButton1Click:Connect(function()
 		settingsModal.Visible = false
 	end)
 
-	local btnSetLang = mkBtn(settingsModal, "SetLangBtn", "", UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 50), THEME.surfaceAlt)
-	local btnSetBgm = mkBtn(settingsModal, "SetBgmBtn", "", UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 94), THEME.surface)
-	local btnSetSfx = mkBtn(settingsModal, "SetSfxBtn", "", UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 138), THEME.surface)
-	local btnSetMotion = mkBtn(settingsModal, "SetMotionBtn", "", UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 182), THEME.surface)
-	local btnSetCam = mkBtn(settingsModal, "SetCamBtn", "", UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 226), THEME.surface)
-	local btnSetHelp = mkBtn(settingsModal, "SetHelpBtn", Localization.t(lang, "settings_help"), UDim2.new(1, -28, 0, 40), UDim2.new(0, 14, 0, 270), Color3.fromRGB(147, 51, 234))
+	local settingsScroll = Instance.new("ScrollingFrame")
+	settingsScroll.Name = "SettingsScroll"
+	settingsScroll.Size = UDim2.new(1, -24, 1, -64)
+	settingsScroll.Position = UDim2.new(0, 12, 0, 54)
+	settingsScroll.BackgroundTransparency = 1
+	settingsScroll.BorderSizePixel = 0
+	settingsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	settingsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+	settingsScroll.ScrollBarThickness = 4
+	settingsScroll.Parent = settingsModal
+	local settingsPad = Instance.new("UIPadding")
+	settingsPad.PaddingTop = UDim.new(0, 2)
+	settingsPad.PaddingBottom = UDim.new(0, 2)
+	settingsPad.PaddingLeft = UDim.new(0, 2)
+	settingsPad.PaddingRight = UDim.new(0, 6)
+	settingsPad.Parent = settingsScroll
+	local settingsList = Instance.new("UIListLayout")
+	settingsList.Padding = UDim.new(0, 5)
+	settingsList.SortOrder = Enum.SortOrder.LayoutOrder
+	settingsList.Parent = settingsScroll
+
+	local btnSetLang = mkBtn(settingsScroll, "SetLangBtn", "", UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 0), THEME.surfaceAlt)
+	btnSetLang.LayoutOrder = 1
+	local btnSetBgm = mkBtn(settingsScroll, "SetBgmBtn", "", UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 0), THEME.surface)
+	btnSetBgm.LayoutOrder = 2
+	local btnSetSfx = mkBtn(settingsScroll, "SetSfxBtn", "", UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 0), THEME.surface)
+	btnSetSfx.LayoutOrder = 3
+	local btnSetGraphics = mkBtn(settingsScroll, "SetGraphicsBtn", "", UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 0), THEME.surface)
+	btnSetGraphics.LayoutOrder = 4
+	local btnSetMotion = mkBtn(settingsScroll, "SetMotionBtn", "", UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 0), THEME.surface)
+	btnSetMotion.LayoutOrder = 5
+	local btnSetCam = mkBtn(settingsScroll, "SetCamBtn", "", UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 0), THEME.surface)
+	btnSetCam.LayoutOrder = 6
+	local btnSetHelp = mkBtn(settingsScroll, "SetHelpBtn", Localization.t(lang, "settings_help"), UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 0), Color3.fromRGB(147, 51, 234))
+	btnSetHelp.LayoutOrder = 7
+
+	local lastServerGraphicsQuality: number? = nil
+	local pendingGraphicsQuality: number? = nil
+	local pendingGraphicsDeadline = 0.0
 
 	local function refreshSettingsTexts()
 		setHeader.Text = Localization.t(lang, "settings_title")
@@ -8127,6 +8338,12 @@ function HudController.init(remotes: ClientRemotes)
 		btnSetBgm.Text = Localization.t(lang, "settings_bgm") .. ": " .. tostring(math.floor(EffectsAndAudioController.getBgmVolume() * 100 + 0.5)) .. "%"
 		local sfxPct = if EffectsAndAudioController.isSfxEnabled() then math.floor(EffectsAndAudioController.getSfxVolume() * 100 + 0.5) else 0
 		btnSetSfx.Text = Localization.t(lang, "settings_sfx") .. ": " .. tostring(sfxPct) .. "%"
+		local gfxLevel = EffectsAndAudioController.getGraphicsQuality()
+		local gfxLabel = if gfxLevel == 1
+			then Localization.t(lang, "opt_gfx_low")
+			elseif gfxLevel == 3 then Localization.t(lang, "opt_gfx_high")
+			else Localization.t(lang, "opt_gfx_med")
+		btnSetGraphics.Text = Localization.t(lang, "settings_graphics") .. ": " .. gfxLabel
 		btnSetMotion.Text = Localization.t(lang, "settings_reduce_motion") .. ": " .. Localization.t(lang, if EffectsAndAudioController.isReduceMotion() then "opt_on" else "opt_off")
 		btnSetCam.Text = Localization.t(lang, "settings_cam_flip") .. ": " .. Localization.t(lang, if GravityController.isFullCameraFlip() then "opt_cam_full" else "opt_cam_comfort")
 		btnSetHelp.Text = Localization.t(lang, "settings_help")
@@ -8548,6 +8765,15 @@ function HudController.init(remotes: ClientRemotes)
 		end
 		refreshSettingsTexts()
 	end)
+	btnSetGraphics.MouseButton1Click:Connect(function()
+		local curGfx = EffectsAndAudioController.getGraphicsQuality()
+		local nxtGfx = (curGfx % 3) + 1
+		pendingGraphicsQuality = nxtGfx
+		pendingGraphicsDeadline = os.clock() + 1.5
+		EffectsAndAudioController.setGraphicsQuality(nxtGfx)
+		refreshSettingsTexts()
+		remotes.setGraphics:FireServer(nxtGfx)
+	end)
 	btnSetMotion.MouseButton1Click:Connect(function()
 		EffectsAndAudioController.setReduceMotion(not EffectsAndAudioController.isReduceMotion())
 		refreshSettingsTexts()
@@ -8610,6 +8836,23 @@ function HudController.init(remotes: ClientRemotes)
 		lastState = st
 		if st.playerData.loaded then
 			profileLoaded = true
+		end
+		local srvGfxRaw = st.playerData.graphicsQuality
+		local srvGfx = if type(srvGfxRaw) == "number" then math.clamp(math.floor(srvGfxRaw), 1, 3) else 2
+		if pendingGraphicsQuality ~= nil then
+			if srvGfx == pendingGraphicsQuality then
+				pendingGraphicsQuality = nil
+				lastServerGraphicsQuality = srvGfx
+			elseif os.clock() >= pendingGraphicsDeadline then
+				pendingGraphicsQuality = nil
+				lastServerGraphicsQuality = srvGfx
+				EffectsAndAudioController.setGraphicsQuality(srvGfx)
+				refreshSettingsTexts()
+			end
+		elseif lastServerGraphicsQuality ~= srvGfx then
+			lastServerGraphicsQuality = srvGfx
+			EffectsAndAudioController.setGraphicsQuality(srvGfx)
+			refreshSettingsTexts()
 		end
 		currentRole = st.playerData.role
 		currentGrav = st.playerData.gravityDir
@@ -8816,7 +9059,7 @@ function HudLayout.compute(vw: number, vh: number, _touch: boolean, insetTop: nu
 	local tutExpanded = rect(tutEX, tutY, tutEW, tutEH)
 
 	local shopModal = centerModal(vw, vh, insetTop, 460, 384)
-	local settingsModal = centerModal(vw, vh, insetTop, 390, 330)
+	local settingsModal = centerModal(vw, vh, insetTop, 390, 384)
 	local helpModal = centerModal(vw, vh, insetTop, 430, 240)
 	local summaryPanel = centerModal(vw, vh, insetTop, 400, 220)
 
